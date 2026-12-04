@@ -22,7 +22,9 @@ export type MomentKind =
   | 'chest'
   | 'cave'
   | 'crystal'
-  | 'turtleRide';
+  | 'turtleRide'
+  | 'present'
+  | 'presentsAll';
 
 export interface Trip {
   startedAt: number;
@@ -173,6 +175,8 @@ export function storyPages(trip: Trip, playerName: string, photoCount: number, f
   else if (m.dolphinRace) fun.push('raced the pink dolphin');
   if (m.pip) fun.push(m.pip === 1 ? 'found little brother Pip' : `found Pip ${m.pip} times`);
   if (m.chest) fun.push(m.chest === 1 ? 'opened a treasure chest' : `opened ${m.chest} treasure chests`);
+  if (m.presentsAll) fun.push('opened all the holiday presents');
+  else if (m.present) fun.push(m.present === 1 ? 'opened a holiday present' : `opened ${m.present} holiday presents`);
   if (m.learn) fun.push(m.learn === 1 ? 'answered a puzzle' : `answered ${m.learn} puzzles`);
   if (fun.length > 0) {
     pages.push({ emoji: '🎉', title: 'Fun and games', text: `Whiskers ${listJoin(fun)}.` });
