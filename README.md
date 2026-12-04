@@ -12,7 +12,7 @@ be added to the home screen to open like an app.
 
 - **The river:** five places from the start to the Grand Lake. Bubble rings, treasure chests,
   snacks, friends for the sticker book, learning moments (letters and counting), seasons and
-  holiday lights, a day/night switch with fireflies, and a dolphin race near the end.
+  holiday lights (with presents to open and waving snowmen in December), a day/night switch with fireflies, and a dolphin race near the end.
 - **Bad guys:** sleepy crocs, grumpy piranhas and black cats in the bushes. The grown-ups setting
   picks Gentle, Normal or Tricky. Tricky has a faster swim, lunging and following crocs, and more
   bad guys.
@@ -38,7 +38,7 @@ Add `?debug` to the address for a speed readout. Other flags for finding problem
 
 ```bash
 npm run lint           # TypeScript type-check
-npm run check          # 11 game checks in a hidden browser (about 3-10 minutes)
+npm run check          # 12 game checks in a hidden browser (about 3-10 minutes)
 npm run ids            # id lists have no duplicates
 npm run kidtext        # tips and read-aloud lines are short and kid-friendly
 npm run guard          # protected files and saved-game keys are untouched

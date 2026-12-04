@@ -38,6 +38,7 @@ import { FIN_COLORS, Outfit, buildAccessory, loadCloset } from './closet';
 import { WaterLook, addCaustics, createShorelineFoam, createWaterLook } from './water';
 import { AdaptiveResolution, DistanceStreamer, downgradePhysicalMaterials } from './perf';
 import { ChestManager } from './chests';
+import { HolidaySurprise, PRESENT_COUNT } from './holiday';
 import {
   FriendKind,
   findNearbyNewFriend,
@@ -188,6 +189,7 @@ export class GameEngine {
   private itemManager: ItemManager;
   private ringManager: RingManager;
   private chestManager: ChestManager;
+  private holiday: HolidaySurprise;
   private forest: Forest;
   private sky: Sky;
   private sparkles: Sparkles;
@@ -405,6 +407,7 @@ export class GameEngine {
     this.itemManager = new ItemManager(this.scene);
     this.ringManager = new RingManager(this.scene);
     this.chestManager = new ChestManager(this.scene);
+    this.holiday = new HolidaySurprise(this.scene);
     this.forest = new Forest(this.scene);
     this.sky = new Sky(this.scene, new THREE.Vector3(25, 48, 15));
     this.sparkles = new Sparkles(this.scene);
@@ -453,6 +456,8 @@ export class GameEngine {
     this.streamer.addChildrenOf(this.itemManager.itemGroup, 85);
     this.streamer.addChildrenOf(this.ringManager.group, 140);
     this.streamer.addChildrenOf(this.chestManager.group, 170);
+    this.streamer.addChildrenOf(this.holiday.presentGroup, 150);
+    this.streamer.addChildrenOf(this.holiday.snowmanGroup, 170);
     this.streamer.addChildrenOf(this.badGuys.caimanGroup, 140);
     this.streamer.addChildrenOf(this.badGuys.piranhaGroup, 140);
     this.streamer.addChildrenOf(this.cats.group, 140);
@@ -796,6 +801,7 @@ export class GameEngine {
     this.itemManager.resetItems();
     this.ringManager.reset();
     this.chestManager.reset();
+    this.holiday.reset();
     const name = getPlayerName();
     const buddy = this.buddyName ? ` ${this.buddyName} is coming too!` : '';
     this.callbacks.onTipMessage(
@@ -2119,7 +2125,10 @@ export class GameEngine {
   public setSeasonSetting(setting: SeasonSetting, save = true) {
     this.seasonSetting = setting;
     if (save) saveSeasonSetting(setting);
-    this.seasonFx.setSeason(debugFlag('noseason') ? 'summer' : resolveSeason(setting), isHolidayTime());
+    const season = debugFlag('noseason') ? 'summer' : resolveSeason(setting);
+    this.seasonFx.setSeason(season, isHolidayTime());
+    // Presents and snowmen come with the holiday lights.
+    this.holiday.setActive(season === 'winter' && isHolidayTime());
   }
 
   /** Whiskers' baby fish buddy (null hides it). */
@@ -2412,7 +2421,8 @@ export class GameEngine {
         this.dailyMissionsManager.recordEvent(['collect_scale_or_pearl'], 2)
       );
     }
-    if (ringEvents.length > 0 || opened > 0) {
+    const presents = this.updateHoliday(dt);
+    if (ringEvents.length > 0 || opened > 0 || presents > 0) {
       this.saveLocalProgress();
       this.callbacks.onCountsChange({ ...this.counts });
     }
@@ -2437,6 +2447,38 @@ export class GameEngine {
       this.friendIntroShown = true;
       this.callbacks.onTipMessage('Sniff near animals to make friends!');
     }
+  }
+
+  /** December's presents and snowmen. Returns how many presents opened this frame. */
+  private updateHoliday(dt: number): number {
+    let opened = 0;
+    for (const ev of this.holiday.update(dt, this.playerDistance, this.playerLateral)) {
+      if (ev.type === 'presentAhead') {
+        this.callbacks.onTipMessage('A present! Swim to it to open it!');
+      } else if (ev.type === 'snowmanHello') {
+        this.callbacks.onTipMessage('A snowman is waving hello! ☃️');
+        narrator.say('Look, a snowman is waving at you!', false);
+      } else {
+        opened += 1;
+        this.counts.stars += 2;
+        this.counts.treasuresTotal += 1;
+        this.counts.totalPoints += ev.all ? 60 : 20;
+        this.addMoment('present');
+        sound.playCollectTreasure('shimmering_scale');
+        this.sparkles.burst(this.player.group.position, ['#e63946', '#2a9d8f', '#ffd23f', '#ffffff'], ev.all ? 60 : 30, ev.all ? 4.5 : 3, 1.2);
+        if (ev.all) {
+          sound.playMilestone();
+          this.addMoment('presentsAll');
+          this.callbacks.onTreasurePopup('All the presents!', 60, '🎄');
+          narrator.say(cheer('You found all the presents'), true);
+        } else {
+          this.callbacks.onTreasurePopup(`Present ${ev.found} of ${PRESENT_COUNT}!`, 20, '🎁');
+          narrator.say(ev.found === 1 ? 'A present! A shiny star!' : 'Another present!', true);
+        }
+        this.handleDailyMissionResult(this.dailyMissionsManager.recordEvent(['collect_star'], 2));
+      }
+    }
+    return opened;
   }
 
   private updateChapter(forceUpdate: boolean) {
@@ -2541,6 +2583,7 @@ export class GameEngine {
     this.itemManager.dispose();
     this.ringManager.dispose();
     this.chestManager.dispose();
+    this.holiday.dispose();
     this.forest.dispose();
     this.blobShadow.geometry.dispose();
     this.blobShadow.material.map?.dispose();
