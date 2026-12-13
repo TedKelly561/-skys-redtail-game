@@ -11,7 +11,7 @@ be added to the home screen to open like an app.
 ## What's in the game
 
 - **The river:** five places from the start to the Grand Lake. Bubble rings, treasure chests,
-  snacks, friends for the sticker book, learning moments (letters and counting), seasons and
+  snacks, friends for the sticker book, learning moments (colors, letters, shapes, counting and adding), seasons and
   holiday lights (with presents to open and waving snowmen in December), a day/night switch with fireflies, and a dolphin race near the end.
 - **Bad guys:** sleepy crocs, grumpy piranhas and black cats in the bushes. The grown-ups setting
   picks Gentle, Normal or Tricky. Tricky has a faster swim, lunging and following crocs, and more
