@@ -1,15 +1,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CatfishCharacter } from './catfishModel';
-import {
-  RiverWorld,
-  CHAPTERS,
-  getRiverPath,
-  getRiverBedElevationAt,
-  worldToRiver,
-  RiverChapterInfo,
-} from './worldGen';
-import { ItemManager, RiverItem } from './items';
+import { RiverWorld, CHAPTERS, getRiverPath, getRiverBedElevationAt, RiverChapterInfo } from './worldGen';
+import { ItemManager } from './items';
 import { sound } from './audio';
 import { getGameTextures } from './textures';
 import { RingManager } from './rings';
@@ -18,250 +11,140 @@ import { Sky } from './sky';
 import { Sparkles } from './sparkles';
 import { RainbowGoal } from './rainbow';
 import { BadGuys } from './badGuys';
-import { BushCats, CatTuning } from './cats';
+import { BushCats } from './cats';
 import { FishHouse, HouseView } from './house';
 import { BabyFish, BuddyLook } from './buddy';
-import { LearningEvent, LearningMoments, LearningPrompt } from './learning';
+import { LearningEvent, LearningMoments } from './learning';
 import { debugFlag } from './debugFlags';
 import { SeasonEffects, SeasonSetting, isHolidayTime, loadSeasonSetting, patchSeasonal, resolveSeason, saveSeasonSetting } from './seasons';
-import { BubbleGeysers, Otter, TreasureDive, WaterfallSlide, dailyAllowance } from './lakeFun';
+import { BubbleGeysers, Otter, TreasureDive, WaterfallSlide } from './lakeFun';
 import { Fireflies } from './fireflies';
 import { music } from './music';
 import { DolphinRace, HideAndSeek, RaceProgress } from './minigames';
 import { GhostRace } from './ghostRace';
-import { CAVE_CRYSTALS, LakeCave } from './cave';
+import { LakeCave } from './cave';
 import { MomentKind, Trip, loadTrip, newTrip, saveTrip, tripHasStory } from './storybook';
-
-/** A story older than this isn't continued (by Continue or the lake shortcut). */
-const TRIP_KEEP_MS = 3 * 24 * 3600 * 1000;
 import { FIN_COLORS, Outfit, buildAccessory, loadCloset } from './closet';
 import { WaterLook, addCaustics, createShorelineFoam, createWaterLook } from './water';
 import { AdaptiveResolution, DistanceStreamer, downgradePhysicalMaterials } from './perf';
 import { ChestManager } from './chests';
-import { HolidaySurprise, PRESENT_COUNT } from './holiday';
-import {
-  FriendKind,
-  findNearbyNewFriend,
-  friendName,
-  loadMetFriends,
-  renderFriendStickers,
-  saveMetFriends,
-} from './friends';
+import { HolidaySurprise } from './holiday';
+import { FriendKind, loadMetFriends, renderFriendStickers } from './friends';
 import { narrator } from './voice';
 import { cheer, getPlayerName } from './profile';
-import {
-  DailyMissionsManager,
-  DailyMissionsState,
-  DailyMissionMetric,
-} from './dailyMissions';
+import { DailyMissionsManager, DailyMissionsState } from './dailyMissions';
+import { CONFETTI, CAVE_SNIFF_COLORS, TRICKY_SWIM, scaleSpeeds, DIFFICULTY, TRIP_KEEP_MS } from './engineShared';
+import type { GameState, PaceMode, TreasureCounts, GameCallbacks, Difficulty } from './engineTypes';
+import * as caveMode from './engineCave';
+import * as friendsMode from './engineFriends';
+import * as lakeMode from './engineLake';
+import * as riverMode from './engineRiver';
+import * as riverEvents from './engineRiverEvents';
 
-const _vec3A = new THREE.Vector3();
+// The game screens import these types from here.
+export type { GameState, PaceMode, TreasureCounts, StreamDepthInfo, GameCallbacks, Difficulty, MiniGameInfo } from './engineTypes';
 
-const NIGHT_FOG = new THREE.Color('#5b4f8f');
-const NIGHT_WATER = new THREE.Color('#1d3f6e');
 const PLACE_KEY = 'whiskers_last_place';
 const SHADOWS_OFF_KEY = 'whiskers_shadows_off';
-const RAINBOW_COLORS = ['#ff4d4d', '#ff9f1a', '#ffe14d', '#4dff88', '#4dc3ff', '#9b6bff', '#ff6bd6'];
-const CONFETTI = ['#ff4d8d', '#ffd23f', '#4de3ff', '#7dff6b', '#c58bff', '#ffffff'];
-const CAVE_SNIFF_COLORS = ['#5ef2ff', '#ffffff', '#ff7ad9'];
-const SPARKLE_COLORS: Record<string, string[]> = {
-  larva: ['#ffd23f', '#ff9a5a', '#ffffff'],
-  tiny_fish: ['#bff6ff', '#ffffff', '#7fdcff'],
-  berry: ['#ff6fa8', '#ffd1e8', '#ffffff'],
-  star: ['#ffd23f', '#fff3b0', '#ffb000'],
-  smooth_stone: ['#4de3c8', '#ffffff', '#a8fff0'],
-  shimmering_scale: ['#e879f9', '#7fdcff', '#ffffff'],
-  lost_trinket: ['#ffcc33', '#4de3ff', '#ffffff'],
-  pearl: ['#ffffff', '#cfe9ff', '#ffd1e8'],
-};
-const _vec3B = new THREE.Vector3();
-const _vec3C = new THREE.Vector3();
-
-export type GameState = 'title' | 'playing' | 'paused' | 'victory';
-export type PaceMode = 'epic' | 'cozy';
-
-export interface TreasureCounts {
-  totalPoints: number;
-  stars: number;
-  treasuresTotal: number;
-  smoothStones: number;
-  shimmeringScales: number;
-  lostTrinkets: number;
-  riverPearls: number;
-  foodEaten: number;
-}
-
-export interface StreamDepthInfo {
-  playerDepthMeters: number;
-  bedDepthMeters: number;
-  featureLabel: string;
-}
-
-export interface GameCallbacks {
-  onTummyChange: (tummy: number) => void;
-  onCountsChange: (counts: TreasureCounts) => void;
-  onDistanceChange: (dist: number, totalDist: number, percent: number) => void;
-  onStreamDepthChange: (info: StreamDepthInfo) => void;
-  onChapterChange: (chapter: RiverChapterInfo) => void;
-  onStateChange: (state: GameState) => void;
-  onTimeChange: (seconds: number) => void;
-  onTipMessage: (message: string) => void;
-  onTreasurePopup: (label: string, points: number, icon: string) => void;
-  onDailyMissionsChange: (missionsState: DailyMissionsState) => void;
-  onSniffReadyChange: (ready: boolean) => void;
-  onFriendsChange: (met: FriendKind[]) => void;
-  /** An animal not met yet is close enough to sniff (or null when none is). */
-  onNearbyFriendChange: (kind: FriendKind | null) => void;
-  onMiniGameChange: (info: MiniGameInfo) => void;
-  /** Whiskers swam into (true) or out of (false) his fish house. */
-  onHouseChange: (open: boolean) => void;
-  /** Inside the lake cave: crystals found so far (null when not in the cave). */
-  onCaveChange: (info: { found: number; total: number } | null) => void;
-  /** Something was found that unlocks a dress-up item (the Crystal Crown). */
-  onUnlockItem: (id: string) => void;
-  /** A learning question to show (null hides it). */
-  onLearningPrompt: (prompt: LearningPrompt | null) => void;
-}
-
-export type Difficulty = 'gentle' | 'normal' | 'tricky';
-
-/**
- * Bad guy settings per level. chase: 'slow' = slower than Whiskers' normal swim, otherwise a
- * fraction of his Zoom speed. snack: tummy taken when caught (0 = just a bump).
- */
 const LAKE_KEY = 'whiskers_lake_unlocked';
 
-/** How much faster Whiskers swims on Tricky. */
-const TRICKY_SWIM = 1.3;
-
-function scaleSpeeds(s: { base: number; max: number; boost: number; hungry: number }, k: number) {
-  return { base: s.base * k, max: s.max * k, boost: s.boost * k, hungry: s.hungry * k };
-}
-
-const DIFFICULTY: Record<
-  Difficulty,
-  {
-    wake: number;
-    zoomWake: number;
-    /** Meters a croc lunges toward Whiskers when it wakes (0 = snaps in place). */
-    lunge: number;
-    /** Chance a croc that missed follows Whiskers for a few seconds. */
-    stalk: number;
-    notice: number;
-    chaseTime: number;
-    chase: 'slow' | number;
-    snack: number;
-    cat: CatTuning;
-    /** Extra crocs, piranhas and cats along the river. */
-    extras: boolean;
-  }
-> = {
-  gentle: { wake: 2.0, zoomWake: 2.6, lunge: 0, stalk: 0, notice: 10, chaseTime: 2, chase: 'slow', snack: 0, cat: { trigger: 4.5, crouch: 0.9, lead: 0.15 }, extras: false },
-  normal: { wake: 2.6, zoomWake: 4.2, lunge: 0, stalk: 0, notice: 14, chaseTime: 3.5, chase: 0.8, snack: 15, cat: { trigger: 5.5, crouch: 0.6, lead: 0.5 }, extras: false },
-  tricky: { wake: 3.6, zoomWake: 5.5, lunge: 2.6, stalk: 0.5, notice: 18, chaseTime: 5, chase: 0.9, snack: 20, cat: { trigger: 8, crouch: 0.3, lead: 1 }, extras: true },
-};
-
-export interface MiniGameInfo {
-  /** Free swimming in the lake and no game running: offer hide-and-seek. */
-  canHideSeek: boolean;
-  hideSeekActive: boolean;
-  /** Both racers' progress (0..1) while the dolphin race is on. */
-  race: RaceProgress | null;
-  /** Today's treasure dive in the Grand Lake (free swim only). */
-  pearls: { found: number; total: number } | null;
-}
-
+/**
+ * The game: owns the scene, runs the frame loop and switches between the river, lake, house
+ * and cave. Most of the per-mode work lives in the engine*.ts helper files, which take the
+ * engine as `game`. Members without `public` are shared with those files only; the screens
+ * should stick to the `public` ones.
+ */
 export class GameEngine {
-  private container: HTMLElement;
-  private renderer: THREE.WebGLRenderer;
-  private scene: THREE.Scene;
-  private camera: THREE.PerspectiveCamera;
-  private clock: THREE.Timer;
-  private isSoftwareGl: boolean = false;
-  private frameId: number = 0;
-  private isRunning: boolean = false;
+  container: HTMLElement;
+  renderer: THREE.WebGLRenderer;
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  clock: THREE.Timer;
+  isSoftwareGl: boolean = false;
+  frameId: number = 0;
+  isRunning: boolean = false;
 
-  private dirLight: THREE.DirectionalLight;
-  private hemiLight: THREE.HemisphereLight;
+  dirLight: THREE.DirectionalLight;
+  hemiLight: THREE.HemisphereLight;
 
-  private player: CatfishCharacter;
-  private riverWorld: RiverWorld;
-  private itemManager: ItemManager;
-  private ringManager: RingManager;
-  private chestManager: ChestManager;
-  private holiday: HolidaySurprise;
-  private forest: Forest;
-  private sky: Sky;
-  private sparkles: Sparkles;
-  private rainbow: RainbowGoal;
-  private badGuys: BadGuys;
-  private cats: BushCats;
-  private buddy: BabyFish;
-  private learning: LearningMoments;
-  private seasonFx: SeasonEffects;
+  player: CatfishCharacter;
+  riverWorld: RiverWorld;
+  itemManager: ItemManager;
+  ringManager: RingManager;
+  chestManager: ChestManager;
+  holiday: HolidaySurprise;
+  forest: Forest;
+  sky: Sky;
+  sparkles: Sparkles;
+  rainbow: RainbowGoal;
+  badGuys: BadGuys;
+  cats: BushCats;
+  buddy: BabyFish;
+  learning: LearningMoments;
+  seasonFx: SeasonEffects;
   public seasonSetting: SeasonSetting = 'auto';
-  private buddyName = '';
-  private house: FishHouse;
-  private geysers: BubbleGeysers;
-  private dive: TreasureDive;
-  private otter: Otter;
-  private falls: WaterfallSlide;
+  buddyName = '';
+  house: FishHouse;
+  geysers: BubbleGeysers;
+  dive: TreasureDive;
+  otter: Otter;
+  falls: WaterfallSlide;
   /** Inside the fish house (and which part of the room we're looking at), or null. */
   public houseView: HouseView | null = null;
   /** A soft dark patch under Whiskers for when real shadows are off (slower computers). */
-  private blobShadow!: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  private houseTime = 0;
-  private houseCooldown = 0;
-  private houseLook = new THREE.Vector3();
-  private stickerCache: Partial<Record<FriendKind, string>> | null = null;
-  private stickerCacheCount = -1;
-  private diveHintCooldown = 0;
-  private isJumping = false;
-  private jumpVel = 0;
-  private rideTangent = new THREE.Vector3();
-  private lastBadGuyTip: number = -999;
+  blobShadow!: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  houseTime = 0;
+  houseCooldown = 0;
+  houseLook = new THREE.Vector3();
+  stickerCache: Partial<Record<FriendKind, string>> | null = null;
+  stickerCacheCount = -1;
+  diveHintCooldown = 0;
+  isJumping = false;
+  jumpVel = 0;
+  rideTangent = new THREE.Vector3();
+  lastBadGuyTip: number = -999;
   /** Dress-up shop is open: the title camera moves in close on Whiskers. */
   public showcase: boolean = false;
   /** Evening mode: sunset sky, stars, moon and fireflies over the whole river. */
   public night: boolean = false;
-  private fireflies!: Fireflies;
-  private race!: DolphinRace;
-  private ghostRace!: GhostRace;
-  private cave!: LakeCave;
+  fireflies!: Fireflies;
+  race!: DolphinRace;
+  ghostRace!: GhostRace;
+  cave!: LakeCave;
   public inCave = false;
-  private caveCooldown = 0;
-  private caveTipShown = false;
+  caveCooldown = 0;
+  caveTipShown = false;
   /** This swim, written down for the storybook. */
-  private trip: Trip = loadTrip() || newTrip(0, 0);
-  private tripSaveTimer = 0;
-  private hideSeek = new HideAndSeek();
-  private hideSeekInviteTimer = 0;
-  private lastMiniKey = '';
-  private placeSaveTimer = 3;
-  private rainbowPartyTimer: number = 0;
-  private fireworkTimer: number = 0;
-  private victoryTime: number = 0;
-  private victoryOrbit: number = 0;
-  private confettiTimer: number = 0;
-  private waterLook: WaterLook;
-  private streamer: DistanceStreamer;
-  private adaptiveResolution: AdaptiveResolution;
+  trip: Trip = loadTrip() || newTrip(0, 0);
+  tripSaveTimer = 0;
+  hideSeek = new HideAndSeek();
+  hideSeekInviteTimer = 0;
+  lastMiniKey = '';
+  placeSaveTimer = 3;
+  rainbowPartyTimer: number = 0;
+  fireworkTimer: number = 0;
+  victoryTime: number = 0;
+  victoryOrbit: number = 0;
+  confettiTimer: number = 0;
+  waterLook: WaterLook;
+  streamer: DistanceStreamer;
+  adaptiveResolution: AdaptiveResolution;
   public metFriends: Set<FriendKind> = loadMetFriends();
-  private nearbyFriend: FriendKind | null = null;
-  private friendScanTimer: number = 0;
-  private lastFriendHintTime: number = -999;
-  private swimSeconds: number = 0;
-  private friendIntroShown: boolean = false;
+  nearbyFriend: FriendKind | null = null;
+  friendScanTimer: number = 0;
+  lastFriendHintTime: number = -999;
+  swimSeconds: number = 0;
+  friendIntroShown: boolean = false;
   public dailyMissionsManager: DailyMissionsManager;
 
   public playerDistance: number = 0;
   public totalJourneyDistance: number = 2650;
   public playerLateral: number = 0;
   public playerDepth: number = -2.0;
-  private lateralVelocity: number = 0;
-  private depthVelocity: number = 0;
+  lateralVelocity: number = 0;
+  depthVelocity: number = 0;
   public forwardSpeed: number = 0;
-  private currentBoostBonus: number = 0;
+  currentBoostBonus: number = 0;
 
   public tummy: number = 95;
   public counts: TreasureCounts = {
@@ -295,41 +178,41 @@ export class GameEngine {
 
   public touchSteerX: number = 0;
   public touchSteerY: number = 0;
-  private dragPointerId: number | null = null;
-  private pointerStartX: number = 0;
-  private pointerStartY: number = 0;
+  dragPointerId: number | null = null;
+  pointerStartX: number = 0;
+  pointerStartY: number = 0;
 
-  private readonly SPEEDS = {
+  readonly SPEEDS = {
     epic: { base: 2.1, max: 3.1, boost: 4.5, hungry: 1.25 },
     cozy: { base: 4.4, max: 5.8, boost: 7.6, hungry: 2.8 },
   };
   /** Tricky swims faster (everything that chases or races scales with it, so it stays fair). */
-  private readonly SPEEDS_TRICKY = {
+  readonly SPEEDS_TRICKY = {
     epic: scaleSpeeds(this.SPEEDS.epic, TRICKY_SWIM),
     cozy: scaleSpeeds(this.SPEEDS.cozy, TRICKY_SWIM),
   };
 
-  private currentSpeeds() {
+  currentSpeeds() {
     return (this.difficulty === 'tricky' ? this.SPEEDS_TRICKY : this.SPEEDS)[this.paceMode];
   }
 
-  private callbacks: GameCallbacks;
-  private lastTummyRumbleTime: number = 0;
-  private lastCurrentWhooshTime: number = 0;
+  callbacks: GameCallbacks;
+  lastTummyRumbleTime: number = 0;
+  lastCurrentWhooshTime: number = 0;
 
   // Sniff: Whiskers' barbels pull nearby snacks and treasures in from far away for a moment.
-  private readonly LAKE_FAR_EDGE = 3000;
-  private readonly LAKE_NEAR_EDGE = 2370;
-  private freeHeading: number = Math.PI;
+  readonly LAKE_FAR_EDGE = 3000;
+  readonly LAKE_NEAR_EDGE = 2370;
+  freeHeading: number = Math.PI;
   // Bump: a short knockback (world-space velocity) after hitting a log, caiman or piranhas.
-  private bumpVelX: number = 0;
-  private bumpVelZ: number = 0;
-  private bumpCooldown: number = 0;
-  private turnVelocity: number = 0;
-  private readonly SNIFF_DURATION = 3;
-  private readonly SNIFF_COOLDOWN = 6;
-  private sniffActiveTimer: number = 0;
-  private sniffCooldownTimer: number = 0;
+  bumpVelX: number = 0;
+  bumpVelZ: number = 0;
+  bumpCooldown: number = 0;
+  turnVelocity: number = 0;
+  readonly SNIFF_DURATION = 3;
+  readonly SNIFF_COOLDOWN = 6;
+  sniffActiveTimer: number = 0;
+  sniffCooldownTimer: number = 0;
 
   constructor(container: HTMLElement, callbacks: GameCallbacks) {
     this.container = container;
@@ -510,7 +393,7 @@ export class GameEngine {
     this.startLoop();
   }
 
-  private onPointerDown = (e: PointerEvent) => {
+  onPointerDown = (e: PointerEvent) => {
     if (this.gameState !== 'playing' || this.dragPointerId !== null) return;
     this.dragPointerId = e.pointerId;
     this.pointerStartX = e.clientX;
@@ -519,7 +402,7 @@ export class GameEngine {
 
   // Only the finger that started the drag steers, so holding Boost with another finger
   // doesn't yank Whiskers sideways.
-  private onPointerMove = (e: PointerEvent) => {
+  onPointerMove = (e: PointerEvent) => {
     if (e.pointerId !== this.dragPointerId || this.gameState !== 'playing') return;
     const dx = (e.clientX - this.pointerStartX) / 90;
     const dy = -(e.clientY - this.pointerStartY) / 90;
@@ -527,7 +410,7 @@ export class GameEngine {
     this.touchSteerY = THREE.MathUtils.clamp(dy, -1, 1);
   };
 
-  private onPointerUp = (e: PointerEvent) => {
+  onPointerUp = (e: PointerEvent) => {
     if (e.pointerId === this.dragPointerId) {
       this.dragPointerId = null;
       this.touchSteerX = 0;
@@ -535,7 +418,7 @@ export class GameEngine {
     }
   };
 
-  private onResize = () => {
+  onResize = () => {
     if (!this.container) return;
     const width = this.container.clientWidth;
     const height = this.container.clientHeight;
@@ -548,7 +431,7 @@ export class GameEngine {
    * On tall phone/tablet screens a fixed vertical field of view leaves a very narrow
    * slice of river visible. Widen it so roughly the same amount of river shows side to side.
    */
-  private fitCameraToAspect() {
+  fitCameraToAspect() {
     const baseFov = 58;
     const targetHorizontalFov = THREE.MathUtils.degToRad(48);
     const neededFov = THREE.MathUtils.radToDeg(
@@ -558,7 +441,7 @@ export class GameEngine {
     this.camera.updateProjectionMatrix();
   }
 
-  private loadLocalProgress() {
+  loadLocalProgress() {
     try {
       const savedPace = localStorage.getItem('whiskers_pace_mode');
       if (savedPace === 'cozy' || savedPace === 'epic') {
@@ -584,7 +467,7 @@ export class GameEngine {
     }
   }
 
-  private saveLocalProgress() {
+  saveLocalProgress() {
     try {
       localStorage.setItem('whiskers_treasure_counts', JSON.stringify(this.counts));
     } catch {
@@ -683,7 +566,7 @@ export class GameEngine {
     }
   }
 
-  private savePlace(distance: number | null) {
+  savePlace(distance: number | null) {
     try {
       if (distance === null) localStorage.removeItem(PLACE_KEY);
       else localStorage.setItem(PLACE_KEY, String(Math.round(distance)));
@@ -890,57 +773,21 @@ export class GameEngine {
     ], size);
   }
 
-  private setNearbyFriend(kind: FriendKind | null) {
-    if (kind === this.nearbyFriend) return;
-    this.nearbyFriend = kind;
-    this.callbacks.onNearbyFriendChange(kind);
+  setNearbyFriend(kind: FriendKind | null) {
+    return friendsMode.setNearbyFriend(this, kind);
   }
 
-  private meetFriend(kind: FriendKind, announce: boolean) {
-    if (!this.trip.friends.includes(kind)) {
-      this.trip.friends.push(kind);
-      this.saveTripNow();
-    }
-    if (this.metFriends.has(kind)) return;
-    this.metFriends.add(kind);
-    saveMetFriends(this.metFriends);
-    this.callbacks.onFriendsChange([...this.metFriends]);
-    if (!announce) return;
-    this.buddy.celebrate();
-    const name = friendName(kind);
-    this.counts.totalPoints += 20;
-    this.saveLocalProgress();
-    this.callbacks.onCountsChange({ ...this.counts });
-    sound.playMissionComplete();
-    this.callbacks.onTreasurePopup(`Hi, ${name}!`, 20, '👋');
-    this.sparkles.burst(this.player.group.position, ['#ff8fc0', '#ffffff', '#ffd1e8'], 26, 3);
-    narrator.say(`Hi, ${name}! You made a new friend!`, true);
+  meetFriend(kind: FriendKind, announce: boolean) {
+    return friendsMode.meetFriend(this, kind, announce);
   }
 
   /** Friends met on another device (from the cloud save). */
   public addFriends(kinds: FriendKind[]) {
-    let changed = false;
-    for (const k of kinds) {
-      if (!this.metFriends.has(k)) {
-        this.metFriends.add(k);
-        changed = true;
-      }
-    }
-    if (!changed) return;
-    saveMetFriends(this.metFriends);
-    this.callbacks.onFriendsChange([...this.metFriends]);
+    return friendsMode.addFriends(this, kinds);
   }
 
-  private tryMeetNearbyFriend() {
-    const kind = findNearbyNewFriend(
-      this.riverWorld.friendSpots,
-      this.metFriends,
-      this.player.group.position
-    );
-    if (kind) {
-      this.meetFriend(kind, true);
-      this.setNearbyFriend(null);
-    }
+  tryMeetNearbyFriend() {
+    return friendsMode.tryMeetNearbyFriend(this);
   }
 
   public startNextDailyMissionBonusSet() {
@@ -949,33 +796,16 @@ export class GameEngine {
     this.callbacks.onTipMessage('3 new missions!');
   }
 
-  private handleDailyMissionResult(res: {
+  handleDailyMissionResult(res: {
     completedMissions: { title: string; rewardPoints: number; icon: string }[];
     allClearBonusAwarded: boolean;
     totalBonusPointsEarned: number;
     updatedState: DailyMissionsState;
   } | null) {
-    if (!res) return;
-    this.callbacks.onDailyMissionsChange(res.updatedState);
-
-    if (res.totalBonusPointsEarned > 0) {
-      this.counts.totalPoints += res.totalBonusPointsEarned;
-      this.saveLocalProgress();
-      this.callbacks.onCountsChange({ ...this.counts });
-      sound.playMissionComplete();
-
-      if (res.allClearBonusAwarded) {
-        this.callbacks.onTreasurePopup('All missions done!', res.totalBonusPointsEarned, '🎁');
-        narrator.say(cheer('You did all your missions'), true);
-      } else if (res.completedMissions.length > 0) {
-        const m = res.completedMissions[0];
-        this.callbacks.onTreasurePopup('Mission done!', m.rewardPoints, m.icon);
-        narrator.say(cheer('Mission done. Great job'), true);
-      }
-    }
+    return friendsMode.handleDailyMissionResult(this, res);
   }
 
-  private startLoop() {
+  startLoop() {
     let lastStamp = -1;
     let smoothDt = 1 / 60;
     const tick = (stamp?: number) => {
@@ -1047,604 +877,39 @@ export class GameEngine {
   }
 
   /** Free swimming in the Grand Lake: Whiskers keeps cruising and turns to go anywhere. */
-  private updateLakeSwim(dt: number, steerX: number, diveY: number, isBoosting: boolean) {
-    if (this.falls.isRiding) {
-      this.updateFallsRide(dt);
-      return;
-    }
-    const speedCfg = this.currentSpeeds();
-    this.swimSeconds += dt;
-    this.houseCooldown = Math.max(0, this.houseCooldown - dt);
-    this.turnVelocity = THREE.MathUtils.damp(this.turnVelocity, -steerX * 2.0, 6, dt);
-    this.freeHeading += this.turnVelocity * dt;
-
-    const target = this.tummy <= 0 ? speedCfg.hungry : isBoosting ? speedCfg.boost : speedCfg.base * 0.85;
-    this.forwardSpeed = THREE.MathUtils.damp(this.forwardSpeed, target, 3.2, dt);
-    const fx = Math.sin(this.freeHeading);
-    const fz = Math.cos(this.freeHeading);
-    const p = this.player.group.position;
-    const step = this.forwardSpeed * dt;
-    const nx = p.x + fx * step + this.bumpVelX * dt;
-    const nz = p.z + fz * step + this.bumpVelZ * dt;
-    _vec3C.set(nx, p.y, nz);
-    if (this.houseCooldown <= 0 && !this.isJumping && this.house.isAtDoor(_vec3C)) {
-      this.enterHouse();
-      return;
-    }
-    this.caveCooldown = Math.max(0, this.caveCooldown - dt);
-    if (this.caveCooldown <= 0 && !this.isJumping && this.cave.atEntrance(_vec3C)) {
-      this.enterCave();
-      return;
-    }
-    const next = worldToRiver(nx, nz);
-    const hitsHouse = this.house.hitsWall(_vec3C);
-    if (hitsHouse && this.bumpCooldown <= 0) this.bump(this.house.center);
-    const inside =
-      !hitsHouse &&
-      next.distance > this.LAKE_NEAR_EDGE &&
-      next.distance < this.LAKE_FAR_EDGE &&
-      getRiverBedElevationAt(next.distance, next.lateral) < -1.3;
-    let x = p.x;
-    let z = p.z;
-    if (inside) {
-      x = nx;
-      z = nz;
-      this.playerDistance = next.distance;
-      this.playerLateral = next.lateral;
-      const missionRes = this.dailyMissionsManager.recordSwimDistanceDelta(step);
-      if (missionRes) this.handleDailyMissionResult(missionRes);
-    } else {
-      // Reached the shore: turn gently back toward open water.
-      const center = getRiverPath(THREE.MathUtils.clamp(this.playerDistance, 2480, 2880)).position;
-      const want = Math.atan2(center.x - p.x, center.z - p.z);
-      const diff = Math.atan2(Math.sin(want - this.freeHeading), Math.cos(want - this.freeHeading));
-      this.freeHeading += diff * Math.min(1, dt * 1.8);
-    }
-
-    const bed = getRiverBedElevationAt(this.playerDistance, this.playerLateral);
-    let pitch = diveY;
-    if (this.isJumping) {
-      // Bubble jump: up out of the water and back down with a splash.
-      this.jumpVel -= 22 * dt;
-      this.playerDepth += this.jumpVel * dt;
-      pitch = THREE.MathUtils.clamp(this.jumpVel / 5, -2, 2);
-      if (this.jumpVel < 0 && this.playerDepth < -0.5) {
-        this.isJumping = false;
-        this.jumpVel = 0;
-        this.playerDepth = -0.6;
-        this.depthVelocity = -2;
-        sound.playSplash();
-        _vec3B.set(x, 0.1, z);
-        this.sparkles.burst(_vec3B, ['#ffffff', '#bff6ff', '#7fd8ff'], 28, 4.5, 2.4);
-      }
-    } else {
-      this.depthVelocity = THREE.MathUtils.damp(this.depthVelocity, diveY * 5.2, 6.5, dt);
-      this.playerDepth = THREE.MathUtils.clamp(
-        this.playerDepth + this.depthVelocity * dt,
-        Math.min(-0.85, bed + 0.45),
-        -0.38
-      );
-    }
-
-    this.player.group.position.set(x, this.playerDepth, z);
-    this.player.group.rotation.y = this.freeHeading;
-    this.player.update(dt, this.forwardSpeed, steerX, pitch);
-
-    this.dirLight.position.set(x + 25, 48, z + 15);
-    this.dirLight.target.position.set(x, this.playerDepth, z);
-    this.dirLight.target.updateMatrixWorld();
-
-    _vec3A.set(x - fx * 6.2, Math.max(0.1, this.playerDepth + 3.1), z - fz * 6.2);
-    this.camera.position.lerp(_vec3A, Math.min(1.0, dt * 4));
-    _vec3B.set(x + fx * 4.8, this.playerDepth + 0.25, z + fz * 4.8);
-    this.camera.lookAt(_vec3B);
+  updateLakeSwim(dt: number, steerX: number, diveY: number, isBoosting: boolean) {
+    return lakeMode.updateLakeSwim(this, dt, steerX, diveY, isBoosting);
   }
 
   // ------------------------------------------------------------------ Lake cave
-  private enterCave() {
-    this.inCave = true;
-    this.isJumping = false;
-    // Pip's hide-and-seek is a lake game: stop it, or "Find Pip!" stays up inside the cave.
-    if (this.hideSeek.active) this.hideSeek.stop(this.riverWorld);
-    this.hideSeekInviteTimer = 0;
-    const { pos, heading } = this.cave.enter();
-    this.player.group.position.copy(pos);
-    this.player.group.rotation.set(0, heading, 0);
-    this.playerDepth = pos.y;
-    this.freeHeading = heading;
-    this.turnVelocity = 0;
-    this.depthVelocity = 0;
-    this.forwardSpeed = 1.5;
-    this.camera.position.set(pos.x - Math.sin(heading) * 5.5, pos.y + 2, pos.z - Math.cos(heading) * 5.5);
-    this.riverWorld.setFamilyFollow(null);
-    this.seasonFx.setHidden(true);
-    this.fireflies.setVisible(false);
-    this.applyCaveLook();
-    this.addMoment('cave');
-    this.callbacks.onCaveChange({ found: 0, total: this.cave.total });
-    this.emitMiniGame(null);
-    sound.playMilestone();
-    this.callbacks.onTipMessage('A glowing cave! Find all the sparkly crystals!');
-    narrator.say('Wow, a glowing cave! Can you find all the sparkly crystals?', true);
+  enterCave() {
+    return caveMode.enterCave(this);
   }
 
   /** Back to the Grand Lake (or quietly, when the whole game restarts). */
   public leaveCave(toLake = true) {
-    if (!this.inCave) return;
-    this.inCave = false;
-    this.cave.leave();
-    this.seasonFx.setHidden(false);
-    this.applyChapterLook(CHAPTERS[this.currentChapterIndex], this.currentChapterIndex);
-    this.callbacks.onCaveChange(null);
-    this.emitMiniGame(null);
-    if (!toLake) return;
-    const { pos, heading } = this.cave.lakePose();
-    this.player.group.position.copy(pos);
-    this.player.group.rotation.set(0, heading, 0);
-    this.freeHeading = heading;
-    this.turnVelocity = 0;
-    this.forwardSpeed = 2;
-    const r = worldToRiver(pos.x, pos.z);
-    this.playerDistance = r.distance;
-    this.playerLateral = r.lateral;
-    this.playerDepth = pos.y;
-    this.caveCooldown = 3;
-    this.riverWorld.setFamilyFollow(this.player.group.position);
-    this.camera.position.set(pos.x - Math.sin(heading) * 6.2, 1.2, pos.z - Math.cos(heading) * 6.2);
-    this.callbacks.onTipMessage('Back in the Grand Lake!');
+    return caveMode.leaveCave(this, toLake);
   }
 
   /** Dark and blue inside; brighter with every crystal found. */
-  private applyCaveLook() {
-    const glow = this.cave.glow;
-    const fog = new THREE.Color('#0d1236').lerp(new THREE.Color('#2b3a7a'), glow);
-    this.scene.fog = new THREE.FogExp2(fog, 0.032 - glow * 0.014);
-    this.scene.background = fog.clone();
-    this.hemiLight.color.set('#a9b8ff');
-    this.hemiLight.groundColor.set('#2a2160');
-    this.hemiLight.intensity = 0.6 + glow * 1.0;
-    this.dirLight.intensity = 0.25 + glow * 0.4;
-    this.scene.environmentIntensity = 0.12 + glow * 0.12;
+  applyCaveLook() {
+    return caveMode.applyCaveLook(this);
   }
 
-  private updateCaveSwim(dt: number, steerX: number, diveY: number, isBoosting: boolean) {
-    const p = this.player.group.position;
-    const events = this.cave.update(dt, p, true);
-    for (const ev of events) {
-      if (ev.type === 'crystal') {
-        this.addMoment('crystal');
-        // Stars for the first three cave visits a day, like the other lake games.
-        this.rewardStars(dailyAllowance('crystal', CAVE_CRYSTALS * 3) ? 1 : 0, 5);
-        sound.playCollectTreasure();
-        this.sparkles.burst(ev.at, ['#5ef2ff', '#ff7ad9', '#ffffff', '#ffd76a'], 30, 3.5, 1.6);
-        this.callbacks.onCaveChange({ found: ev.found, total: ev.total });
-        this.callbacks.onTipMessage(`💎 ${ev.found} of ${ev.total} crystals!`);
-        if (ev.found < ev.total) narrator.say(`${ev.found}!`, false);
-        this.applyCaveLook();
-      } else if (ev.type === 'allCrystals') {
-        const stars = dailyAllowance('cavelit', 3) ? 10 : 0;
-        this.rewardStars(stars, 50);
-        sound.playMissionComplete();
-        this.callbacks.onTreasurePopup('You lit up the whole cave!', stars, '💎');
-        narrator.say(cheer('You lit up the whole cave'), true);
-        this.sparkles.burst(p, RAINBOW_COLORS, 60, 6, 2);
-      } else if (ev.type === 'rideStart') {
-        this.addMoment('turtleRide');
-        this.meetFriend('seaturtle', true);
-        this.callbacks.onTipMessage('Grandpa Turtle says: hop on! 🐢');
-        narrator.say('Grandpa Turtle says, hop on! Here we go!', true);
-        sound.playGiggle();
-      } else if (ev.type === 'rideEnd') {
-        this.callbacks.onTipMessage('Thanks for the ride, Grandpa Turtle!');
-        narrator.say('Thanks for the ride, Grandpa Turtle!', true);
-      } else if (ev.type === 'chest') {
-        this.addMoment('chest');
-        sound.playMissionComplete();
-        this.sparkles.burst(ev.at, ['#ffd76a', '#ffffff', '#5ef2ff'], 50, 4, 2);
-        if (!loadCloset().owned.includes('crystal-crown')) {
-          this.callbacks.onUnlockItem('crystal-crown');
-          this.callbacks.onTreasurePopup('You found the Crystal Crown! Try it on in Dress up.', 0, '💎');
-          narrator.say(cheer('You found the Crystal Crown'), true);
-        } else {
-          const stars = dailyAllowance('cavechest', 3) ? 15 : 0;
-          this.rewardStars(stars, 60);
-          this.callbacks.onTreasurePopup('Hidden treasure!', stars, '🎁');
-          narrator.say(cheer('Hidden treasure'), true);
-        }
-      } else if (ev.type === 'exit') {
-        this.leaveCave(true);
-        return;
-      }
-    }
-
-    if (this.cave.riding) {
-      // Sitting on Grandpa Turtle's shell while he paddles around.
-      const heading = this.cave.seat(_vec3A);
-      p.lerp(_vec3A, Math.min(1, dt * 6));
-      this.freeHeading = heading;
-      this.forwardSpeed = 0;
-      this.player.group.rotation.y = heading;
-      this.player.update(dt, 2.5, 0, 0);
-    } else {
-      const speedCfg = this.currentSpeeds();
-      this.turnVelocity = THREE.MathUtils.damp(this.turnVelocity, -steerX * 2.0, 6, dt);
-      this.freeHeading += this.turnVelocity * dt;
-      const target = isBoosting ? speedCfg.boost * 0.8 : speedCfg.base * 0.7;
-      this.forwardSpeed = THREE.MathUtils.damp(this.forwardSpeed, target, 3.2, dt);
-      this.depthVelocity = THREE.MathUtils.damp(this.depthVelocity, diveY * 4.5, 6.5, dt);
-      p.x += Math.sin(this.freeHeading) * this.forwardSpeed * dt;
-      p.z += Math.cos(this.freeHeading) * this.forwardSpeed * dt;
-      p.y += this.depthVelocity * dt;
-      if (this.cave.keepInside(p)) {
-        // Bumped the cave wall: turn gently back toward the middle.
-        const want = this.cave.headingToCenter(p);
-        const diff = Math.atan2(Math.sin(want - this.freeHeading), Math.cos(want - this.freeHeading));
-        this.freeHeading += diff * Math.min(1, dt * 2.2);
-      }
-      this.player.group.rotation.y = this.freeHeading;
-      this.player.update(dt, this.forwardSpeed, steerX, diveY);
-    }
-    this.playerDepth = p.y;
-
-    this.dirLight.position.set(p.x + 25, p.y + 48, p.z + 15);
-    this.dirLight.target.position.copy(p);
-    this.dirLight.target.updateMatrixWorld();
-
-    const fx = Math.sin(this.freeHeading);
-    const fz = Math.cos(this.freeHeading);
-    _vec3A.set(p.x - fx * 5.5, p.y + 2.2, p.z - fz * 5.5);
-    this.cave.keepInside(_vec3A, 0.6);
-    this.camera.position.lerp(_vec3A, Math.min(1, dt * 4));
-    _vec3B.set(p.x + fx * 4, p.y + 0.2, p.z + fz * 4);
-    this.camera.lookAt(_vec3B);
+  updateCaveSwim(dt: number, steerX: number, diveY: number, isBoosting: boolean) {
+    return caveMode.updateCaveSwim(this, dt, steerX, diveY, isBoosting);
   }
 
-  private updateVictoryMode(dt: number) {
-    this.victoryTime += dt;
-    this.victoryOrbit += dt * 0.3;
-    const p = this.player.group.position;
-    this.player.update(dt, 1.2, Math.sin(this.victoryTime * 0.8) * 0.2, 0);
-    const radius = 8;
-    _vec3A.set(
-      p.x + Math.sin(this.victoryOrbit) * radius,
-      Math.max(0.7, p.y + 3.0),
-      p.z + Math.cos(this.victoryOrbit) * radius
-    );
-    this.camera.position.lerp(_vec3A, Math.min(1, dt * 2));
-    this.camera.lookAt(p.x, p.y + 0.3, p.z);
-    this.riverWorld.update(dt, this.playerDistance);
-
-    this.confettiTimer -= dt;
-    if (this.confettiTimer <= 0) {
-      this.confettiTimer = 0.2;
-      _vec3B.set(p.x + (Math.random() - 0.5) * 7, p.y + 0.5 + Math.random() * 3, p.z + (Math.random() - 0.5) * 7);
-      this.sparkles.burst(_vec3B, CONFETTI, 9, 2.2, 0.6);
-    }
+  updateVictoryMode(dt: number) {
+    return riverMode.updateVictoryMode(this, dt);
   }
 
-  private updateTitleMode(dt: number) {
-    const time = this.clock.getElapsed();
-    const dist = 60 + Math.sin(time * 0.2) * 12;
-    const { position, tangent } = getRiverPath(dist);
-
-    this.player.group.position.set(position.x, -1.7 + Math.sin(time * 0.8) * 0.22, position.z);
-    this.player.group.rotation.y = Math.atan2(tangent.x, tangent.z);
-    this.player.update(dt, 1.4, Math.sin(time * 0.7) * 0.25, 0);
-
-    const camAngle = time * 0.22;
-    const p = this.player.group.position;
-    if (this.showcase) {
-      // Dress-up: close, slowly circling, with Whiskers in the upper part of the screen
-      // (the shop panel covers the bottom).
-      _vec3A.set(p.x + Math.sin(camAngle) * 3.6, p.y + 0.9, p.z + Math.cos(camAngle) * 3.6);
-      this.camera.position.lerp(_vec3A, Math.min(1, dt * 3));
-      this.camera.lookAt(p.x, p.y - 0.75, p.z);
-    } else {
-      this.camera.position.set(
-        position.x + Math.sin(camAngle) * 7.2,
-        0.5 + Math.sin(time * 0.4) * 0.35,
-        position.z + Math.cos(camAngle) * 7.2
-      );
-      this.camera.lookAt(p);
-    }
-
-    this.riverWorld.update(dt, dist);
+  updateTitleMode(dt: number) {
+    return riverMode.updateTitleMode(this, dt);
   }
 
-  private updateGame(dt: number) {
-    if (this.houseView) {
-      this.updateHouse(dt);
-      return;
-    }
-    const speedCfg = this.currentSpeeds();
-
-    let steerX = 0;
-    if (this.inputs.steerLeft) steerX -= 1;
-    if (this.inputs.steerRight) steerX += 1;
-    if (Math.abs(this.touchSteerX) > 0.05) steerX = this.touchSteerX;
-
-    let diveY = 0;
-    if (this.inputs.riseUp) diveY += 1;
-    if (this.inputs.diveDown) diveY -= 1;
-    if (Math.abs(this.touchSteerY) > 0.05) diveY = this.touchSteerY;
-
-    const isBoosting = this.inputs.boost && this.tummy > 8;
-    this.player.isBoosting = isBoosting;
-
-    if (this.bumpCooldown > 0) this.bumpCooldown = Math.max(0, this.bumpCooldown - dt);
-    const bumpDecay = Math.exp(-dt * 3.5);
-    this.bumpVelX *= bumpDecay;
-    this.bumpVelZ *= bumpDecay;
-    if (Math.abs(this.bumpVelX) + Math.abs(this.bumpVelZ) < 0.05) {
-      this.bumpVelX = 0;
-      this.bumpVelZ = 0;
-    }
-
-    if (this.inputs.sonarPulse) {
-      this.triggerSonarPulse();
-      this.inputs.sonarPulse = false;
-    }
-    this.sniffActiveTimer = Math.max(0, this.sniffActiveTimer - dt);
-    if (this.sniffCooldownTimer > 0) {
-      this.sniffCooldownTimer = Math.max(0, this.sniffCooldownTimer - dt);
-      if (this.sniffCooldownTimer === 0) this.callbacks.onSniffReadyChange(true);
-    }
-
-    const activeSwimEffort = Math.hypot(steerX, diveY) * 0.38;
-    const boostEffort = isBoosting ? 0.75 : 0;
-    const baseMetabolism = 0.32;
-    const totalHungerDrain = (baseMetabolism + activeSwimEffort + boostEffort) * dt;
-
-    this.tummy = Math.max(0, this.tummy - totalHungerDrain);
-    this.callbacks.onTummyChange(Math.round(this.tummy));
-
-    if (this.tummy < 20 && this.elapsedSeconds - this.lastTummyRumbleTime > 28) {
-      sound.playTummyRumble();
-      this.lastTummyRumbleTime = this.elapsedSeconds;
-      this.callbacks.onTipMessage('Whiskers is hungry! Eat some snacks!');
-    }
-
-    this.currentBoostBonus = THREE.MathUtils.damp(this.currentBoostBonus, 0, 2.5, dt);
-    let currentSwirlLateral = 0;
-
-    for (let i = 0; i < this.riverWorld.currentZones.length; i++) {
-      const cz = this.riverWorld.currentZones[i];
-      if (Math.abs(this.playerDistance - cz.distance) < cz.length * 0.6) {
-        const latDiff = Math.abs(this.playerLateral - cz.lateralOffset);
-        if (latDiff < cz.radius) {
-          this.currentBoostBonus = cz.boostSpeed;
-          currentSwirlLateral = cz.swirlPush;
-          if (this.elapsedSeconds - this.lastCurrentWhooshTime > 3.5) {
-            this.lastCurrentWhooshTime = this.elapsedSeconds;
-            sound.playCurrentBoost();
-            this.callbacks.onTipMessage('Whoosh!');
-          }
-        }
-      }
-    }
-
-    const {
-      position: riverPos,
-      tangent,
-      normal,
-      width,
-      featureType,
-      featureLabel,
-    } = getRiverPath(this.playerDistance);
-
-    // Shallow riffles have a brisker natural flow (+0.45 m/s) compared to calm deep pools
-    const geomorphFlowDelta = featureType === 'riffle' ? 0.45 : featureType === 'pool' ? -0.15 : 0;
-
-    let targetSpeed = speedCfg.base + geomorphFlowDelta;
-    if (this.tummy <= 0) {
-      targetSpeed = speedCfg.hungry;
-    } else if (isBoosting) {
-      targetSpeed = speedCfg.boost + geomorphFlowDelta;
-    } else if (this.tummy > 75) {
-      targetSpeed = speedCfg.max + geomorphFlowDelta;
-    }
-    targetSpeed += this.currentBoostBonus;
-
-    const prevDistance = this.playerDistance;
-    if (this.isFreeSwim && this.inCave) {
-      this.updateCaveSwim(dt, steerX, diveY, isBoosting);
-    } else if (this.isFreeSwim) {
-      // Grand Lake: swim anywhere (left/right turns Whiskers all the way around).
-      this.updateLakeSwim(dt, steerX, diveY, isBoosting);
-    } else {
-      this.forwardSpeed = THREE.MathUtils.damp(this.forwardSpeed, targetSpeed, 3.2, dt);
-      const distDelta = this.forwardSpeed * dt;
-      this.playerDistance += distDelta;
-      if (this.bumpVelX !== 0 || this.bumpVelZ !== 0) {
-        this.playerDistance += (this.bumpVelX * tangent.x + this.bumpVelZ * tangent.z) * dt;
-        this.playerLateral += (this.bumpVelX * normal.x + this.bumpVelZ * normal.z) * dt;
-      }
-      this.swimSeconds += dt;
-      // The lake ends a little past here; keep Whiskers inside the world while free swimming.
-      if (this.playerDistance > this.LAKE_FAR_EDGE) {
-        this.playerDistance = this.LAKE_FAR_EDGE;
-      }
-
-      const swimMissionRes = this.dailyMissionsManager.recordSwimDistanceDelta(distDelta);
-      if (swimMissionRes) {
-        this.handleDailyMissionResult(swimMissionRes);
-      }
-
-      if (this.playerDistance > this.furthestDistanceReached) {
-        this.furthestDistanceReached = Math.round(this.playerDistance);
-      }
-
-      const maxLateral = width / 2 - 2.2;
-      const targetLatVel = steerX * 9.2 + currentSwirlLateral;
-      this.lateralVelocity = THREE.MathUtils.damp(this.lateralVelocity, targetLatVel, 6.5, dt);
-      this.playerLateral += this.lateralVelocity * dt;
-      this.playerLateral = THREE.MathUtils.clamp(this.playerLateral, -maxLateral, maxLateral);
-
-      // Dynamic organic riverbed floor elevation at Whiskers' exact (distance, lateral) coordinate!
-      const localBedY = getRiverBedElevationAt(this.playerDistance, this.playerLateral);
-      const minAllowedDepth = Math.min(-0.85, localBedY + 0.45);
-
-      const targetDepthVel = diveY * 5.2;
-      this.depthVelocity = THREE.MathUtils.damp(this.depthVelocity, targetDepthVel, 6.5, dt);
-      this.playerDepth += this.depthVelocity * dt;
-      this.playerDepth = THREE.MathUtils.clamp(this.playerDepth, minAllowedDepth, -0.38);
-
-      this.callbacks.onStreamDepthChange({
-        playerDepthMeters: Number(Math.abs(this.playerDepth).toFixed(1)),
-        bedDepthMeters: Number(Math.abs(localBedY).toFixed(1)),
-        featureLabel,
-      });
-
-      for (let i = 0; i < this.riverWorld.logObstacles.length; i++) {
-        const log = this.riverWorld.logObstacles[i];
-        if (Math.abs(this.playerDistance - log.distance) < log.length * 0.45) {
-          const dy = this.playerDepth - log.y;
-          const dx = this.playerLateral - log.lateralOffset;
-          const distFromLogCenter = Math.hypot(dx, dy);
-
-          if (log.isHollow) {
-            if (distFromLogCenter > 1.3 && distFromLogCenter < 1.95) {
-              this.playerDepth = THREE.MathUtils.lerp(this.playerDepth, log.y, dt * 4);
-            }
-          }
-        }
-      }
-
-      if (this.playerDepth >= -0.48 && diveY > 0 && Math.random() < 0.05) {
-        sound.playWaterHop();
-      }
-
-      const worldX = riverPos.x + normal.x * this.playerLateral;
-      const worldY = this.playerDepth;
-      const worldZ = riverPos.z + normal.z * this.playerLateral;
-
-      this.player.group.position.set(worldX, worldY, worldZ);
-      this.checkLogBumps();
-
-      const velX = tangent.x * this.forwardSpeed + normal.x * this.lateralVelocity * 0.45;
-      const velZ = tangent.z * this.forwardSpeed + normal.z * this.lateralVelocity * 0.45;
-      this.player.group.rotation.y = Math.atan2(velX, velZ);
-
-      this.player.update(dt, this.forwardSpeed, steerX, diveY);
-
-      this.dirLight.position.set(worldX + 25, 48, worldZ + 15);
-      this.dirLight.target.position.set(worldX, worldY, worldZ);
-      this.dirLight.target.updateMatrixWorld();
-
-      const camOffsetDist = 6.2;
-      const camHeight = 3.1;
-      _vec3A.set(
-        worldX - tangent.x * camOffsetDist + normal.x * (steerX * 0.6),
-        Math.max(0.1, worldY + camHeight),
-        worldZ - tangent.z * camOffsetDist + normal.z * (steerX * 0.6)
-      );
-      this.camera.position.lerp(_vec3A, Math.min(1.0, dt * 5.2));
-
-      _vec3B.set(worldX + tangent.x * 4.8, worldY + 0.25, worldZ + tangent.z * 4.8);
-      this.camera.lookAt(_vec3B);
-    }
-
-    this.riverWorld.update(dt, this.playerDistance);
-    this.updateRingsChestsAndFriends(dt, prevDistance);
-    const level = DIFFICULTY[this.difficulty];
-    this.updateBadGuys(dt, isBoosting, level.chase === 'slow' ? speedCfg.base * 0.9 : speedCfg.boost * level.chase);
-    this.updateMiniGames(dt, prevDistance, (speedCfg.max + speedCfg.boost) / 2);
-    const canLearn =
-      !debugFlag('nolearn') &&
-      !this.isFreeSwim && !this.hideSeek.active && this.playerDistance > 60 && this.playerDistance < 2150;
-    for (const ev of this.learning.update(dt, this.playerDistance, this.playerLateral, canLearn, getPlayerName())) {
-      this.handleLearning(ev);
-    }
-
-    this.itemManager.updateAndCheckCollisions(
-      dt,
-      this.player.group.position,
-      this.sniffActiveTimer > 0 ? 10 : 3.5,
-      (item: RiverItem) => {
-        this.counts.totalPoints += item.pointsValue;
-
-        if (item.hungerRestore > 0) {
-          this.tummy = Math.min(100, this.tummy + item.hungerRestore);
-          this.counts.foodEaten += 1;
-          this.callbacks.onTummyChange(Math.round(this.tummy));
-
-          const icon =
-            item.type === 'tiny_fish' ? '🐟' : item.type === 'berry' ? '🍒' : '🐛';
-          this.callbacks.onTreasurePopup('Yum!', item.pointsValue, icon);
-        } else if (item.type === 'star') {
-          this.counts.stars += 1;
-          this.callbacks.onTreasurePopup('Star!', item.pointsValue, '⭐');
-        } else {
-          this.counts.treasuresTotal += 1;
-          let icon = '💎';
-          if (item.type === 'smooth_stone') {
-            this.counts.smoothStones += 1;
-            icon = '🪨';
-          } else if (item.type === 'shimmering_scale') {
-            this.counts.shimmeringScales += 1;
-            icon = '✨';
-          } else if (item.type === 'lost_trinket') {
-            this.counts.lostTrinkets += 1;
-            icon = '🧭';
-          } else if (item.type === 'pearl') {
-            this.counts.riverPearls += 1;
-            icon = '🦪';
-          }
-          this.callbacks.onTreasurePopup('Treasure!', item.pointsValue, icon);
-        }
-
-        this.saveLocalProgress();
-        this.callbacks.onCountsChange({ ...this.counts });
-
-        this.sparkles.burst(item.group.position, SPARKLE_COLORS[item.type] ?? SPARKLE_COLORS.star);
-
-        // Track Daily Missions for collected item
-        const missionMetrics: DailyMissionMetric[] = [];
-        if (item.type === 'larva') {
-          missionMetrics.push('eat_larva', 'eat_any_food');
-        } else if (item.type === 'tiny_fish') {
-          missionMetrics.push('eat_minnow', 'eat_any_food');
-        } else if (item.type === 'berry') {
-          missionMetrics.push('eat_any_food');
-        } else if (item.type === 'star') {
-          missionMetrics.push('collect_star');
-        } else if (item.type === 'smooth_stone') {
-          missionMetrics.push('collect_any_treasure', 'collect_smooth_stone');
-        } else if (item.type === 'shimmering_scale' || item.type === 'pearl') {
-          missionMetrics.push('collect_any_treasure', 'collect_scale_or_pearl');
-        } else if (item.type === 'lost_trinket') {
-          missionMetrics.push('collect_any_treasure');
-        }
-
-        if (missionMetrics.length > 0) {
-          const missionRes = this.dailyMissionsManager.recordEvent(missionMetrics, 1);
-          this.handleDailyMissionResult(missionRes);
-        }
-      }
-    );
-
-    const percent = Math.min(
-      100,
-      Math.round((this.playerDistance / this.totalJourneyDistance) * 100)
-    );
-    this.callbacks.onDistanceChange(
-      Math.round(this.playerDistance),
-      this.totalJourneyDistance,
-      percent
-    );
-
-    this.updateChapter(false);
-
-    // Remember the spot every few seconds for the Continue button.
-    this.placeSaveTimer -= dt;
-    if (this.placeSaveTimer <= 0 && !this.isFreeSwim) {
-      this.placeSaveTimer = 3;
-      this.savePlace(this.playerDistance);
-    }
-
-    if (this.playerDistance >= 2420 && this.gameState === 'playing' && !this.isFreeSwim) {
-      this.triggerGrandLakeCelebration();
-    }
+  updateGame(dt: number) {
+    return riverMode.updateGame(this, dt);
   }
 
   /**
@@ -1652,86 +917,22 @@ export class GameEngine {
    * swimming), with a boing, a wobble and dizzy stars. `slideDir` adds a sideways push, used to
    * slide him toward the nearer end of a log so he doesn't get stuck against it.
    */
-  private bump(from: THREE.Vector3, slideX = 0, slideZ = 0, rise = 0) {
-    if (this.bumpCooldown > 0) return;
-    this.bumpCooldown = 0.7;
-    const p = this.player.group.position;
-    let ax = p.x - from.x;
-    let az = p.z - from.z;
-    const len = Math.hypot(ax, az) || 1;
-    ax /= len;
-    az /= len;
-    const heading = this.player.group.rotation.y;
-    const fx = Math.sin(heading);
-    const fz = Math.cos(heading);
-    this.bumpVelX = ax * 5 - fx * 3 + slideX * 7;
-    this.bumpVelZ = az * 5 - fz * 3 + slideZ * 7;
-    this.forwardSpeed *= 0.2;
-    if (rise !== 0) this.depthVelocity = rise;
-    this.player.bump();
-    sound.playBoing();
-    _vec3B.set((p.x + from.x) / 2, p.y, (p.z + from.z) / 2);
-    this.sparkles.burst(_vec3B, ['#ffffff', '#ffd23f', '#bff6ff'], 14, 3, 0.4);
+  bump(from: THREE.Vector3, slideX = 0, slideZ = 0, rise = 0) {
+    return riverMode.bump(this, from, slideX, slideZ, rise);
   }
 
   /** Solid logs lie across the river: bump off them instead of swimming through. */
-  private checkLogBumps() {
-    if (this.bumpCooldown > 0) return;
-    const p = this.player.group.position;
-    const logs = this.riverWorld.logObstacles;
-    for (let i = 0; i < logs.length; i++) {
-      const log = logs[i];
-      if (log.isHollow || Math.abs(this.playerDistance - log.distance) > 8) continue;
-      // Solid log axis is the group's local X: (cos y, 0, -sin y).
-      const ax = Math.cos(log.rotationY);
-      const az = -Math.sin(log.rotationY);
-      const half = log.length / 2;
-      const vx = p.x - log.position.x;
-      const vz = p.z - log.position.z;
-      const t = THREE.MathUtils.clamp(vx * ax + vz * az, -half, half);
-      const cx = log.position.x + ax * t;
-      const cz = log.position.z + az * t;
-      const d = Math.hypot(p.x - cx, p.y - log.y, p.z - cz);
-      if (d < log.radius + 0.45) {
-        // Boing up and over (or under, if he hit it from below), sliding toward the nearer end.
-        const side = t >= 0 ? 1 : -1;
-        _vec3A.set(cx, log.y, cz);
-        this.bump(_vec3A, ax * side, az * side, p.y >= log.y - 0.3 ? 12.5 : -9);
-        return;
-      }
-    }
+  checkLogBumps() {
+    return riverMode.checkLogBumps(this);
   }
 
   /** Hide-and-seek with Pip (Grand Lake free swim). */
   public startHideAndSeek() {
-    if (!this.isFreeSwim || this.hideSeek.active) return;
-    if (this.hideSeek.start(this.riverWorld, this.player.group.position)) {
-      this.hideSeekInviteTimer = 0;
-      this.callbacks.onTipMessage('Pip is hiding! Find him! Sniff shows the way.');
-      sound.playMilestone();
-      this.emitMiniGame(null);
-    }
+    return riverEvents.startHideAndSeek(this);
   }
 
-  private emitMiniGame(race: RaceProgress | null) {
-    const info: MiniGameInfo = {
-      canHideSeek: this.isFreeSwim && !this.inCave && !this.hideSeek.active,
-      hideSeekActive: this.hideSeek.active,
-      race: race
-        ? {
-            whiskers: Math.round(race.whiskers * 50) / 50,
-            dolphin: Math.round(race.dolphin * 50) / 50,
-            rivalIcon: race.rivalIcon,
-            rivalLabel: race.rivalLabel,
-          }
-        : null,
-      pearls: this.isFreeSwim && !this.inCave ? { found: this.dive.foundCount, total: this.dive.total } : null,
-    };
-    const key = JSON.stringify(info);
-    if (key !== this.lastMiniKey) {
-      this.lastMiniKey = key;
-      this.callbacks.onMiniGameChange(info);
-    }
+  emitMiniGame(race: RaceProgress | null) {
+    return riverEvents.emitMiniGame(this, race);
   }
 
   // ------------------------------------------------------------ Grand Lake: house & fun
@@ -1741,24 +942,8 @@ export class GameEngine {
     this.house.setOwned(owned);
   }
 
-  private enterHouse() {
-    this.houseView = 'room';
-    this.houseTime = 0;
-    this.isJumping = false;
-    this.house.setTrophies(this.counts);
-    if (!this.stickerCache || this.stickerCacheCount !== this.metFriends.size) {
-      this.stickerCache = this.drawFriendStickers(256);
-      this.stickerCacheCount = this.metFriends.size;
-    }
-    this.house.setFriendPictures([...this.metFriends], this.stickerCache);
-    this.riverWorld.setFamilyFollow(this.house.exitPose().pos);
-    const pose = this.house.viewPose('room', 0);
-    this.camera.position.copy(pose.cam);
-    this.houseLook.copy(pose.look);
-    this.player.group.position.copy(pose.whiskers);
-    this.callbacks.onHouseChange(true);
-    sound.playMilestone();
-    narrator.say('Welcome home! This is your fish house.', true);
+  enterHouse() {
+    return lakeMode.enterHouse(this);
   }
 
   public setHouseView(view: HouseView) {
@@ -1766,162 +951,24 @@ export class GameEngine {
   }
 
   public exitHouse() {
-    if (!this.houseView) return;
-    this.houseView = null;
-    const { pos, heading } = this.house.exitPose();
-    this.player.group.position.copy(pos);
-    this.player.group.rotation.set(0, heading, 0);
-    this.freeHeading = heading;
-    this.turnVelocity = 0;
-    this.forwardSpeed = 2;
-    const r = worldToRiver(pos.x, pos.z);
-    this.playerDistance = r.distance;
-    this.playerLateral = r.lateral;
-    this.playerDepth = pos.y;
-    this.houseCooldown = 2.5;
-    this.riverWorld.setFamilyFollow(this.player.group.position);
-    this.camera.position.set(pos.x - Math.sin(heading) * 6.2, 1.5, pos.z - Math.cos(heading) * 6.2);
-    this.callbacks.onHouseChange(false);
+    return lakeMode.exitHouse(this);
   }
 
-  private updateHouse(dt: number) {
-    if (!this.houseView) return;
-    this.houseTime += dt;
-    this.house.update(dt);
-    const pose = this.house.viewPose(this.houseView, this.houseTime);
-    const p = this.player.group.position;
-    p.lerp(pose.whiskers, Math.min(1, dt * (this.houseView === 'bed' ? 2.5 : 5)));
-    const g = this.player.group;
-    const dy = Math.atan2(Math.sin(pose.yaw - g.rotation.y), Math.cos(pose.yaw - g.rotation.y));
-    g.rotation.y += dy * Math.min(1, dt * 5);
-    this.player.update(dt, this.houseView === 'bed' ? 0.15 : 1.4, 0, 0);
-    this.camera.position.lerp(pose.cam, Math.min(1, dt * 3));
-    this.houseLook.lerp(pose.look, Math.min(1, dt * 3));
-    this.camera.lookAt(this.houseLook);
-    this.dirLight.position.set(p.x + 25, 48, p.z + 15);
-    this.dirLight.target.position.copy(p);
-    this.dirLight.target.updateMatrixWorld();
+  updateHouse(dt: number) {
+    return lakeMode.updateHouse(this, dt);
   }
 
-  private startJump() {
-    this.isJumping = true;
-    this.jumpVel = 12.5;
-    sound.playWaterHop();
-    this.sparkles.burst(this.player.group.position, ['#ffffff', '#bff6ff'], 20, 3.5, 2);
-    if (dailyAllowance('jump', 10)) {
-      this.rewardStars(1, 5);
-      this.callbacks.onTreasurePopup('Bubble jump!', 1, '🫧');
-    } else {
-      this.callbacks.onTreasurePopup('Bubble jump!', 0, '🫧');
-    }
+  startJump() {
+    return lakeMode.startJump(this);
   }
 
-  private updateFallsRide(dt: number) {
-    const p = this.player.group.position;
-    const ev = this.falls.updateRide(dt, _vec3C, this.rideTangent);
-    p.copy(_vec3C);
-    const t = this.rideTangent;
-    if (Math.hypot(t.x, t.z) > 0.05) {
-      const want = Math.atan2(t.x, t.z);
-      const d = Math.atan2(Math.sin(want - this.freeHeading), Math.cos(want - this.freeHeading));
-      this.freeHeading += d * Math.min(1, dt * 8);
-    }
-    this.player.group.rotation.y = this.freeHeading;
-    this.player.update(dt, 6, 0, THREE.MathUtils.clamp(t.y * 3, -2, 2));
-    this.camera.position.lerp(this.falls.camSpot, Math.min(1, dt * 2));
-    this.camera.lookAt(p);
-    if (ev === 'whee') {
-      sound.playWhee();
-      narrator.say('Wheeee!', true);
-    } else if (ev === 'splash') {
-      sound.playSplash();
-      _vec3B.set(p.x, 0.1, p.z);
-      this.sparkles.burst(_vec3B, ['#ffffff', '#bff6ff', '#7fd8ff'], 34, 5, 2.6);
-    } else if (ev === 'done') {
-      this.riverWorld.setFamilyFollow(p);
-      const r = worldToRiver(p.x, p.z);
-      this.playerDistance = r.distance;
-      this.playerLateral = r.lateral;
-      this.playerDepth = Math.min(-0.6, p.y);
-      this.forwardSpeed = 4;
-      if (dailyAllowance('slide', 5)) {
-        this.rewardStars(2, 10);
-        this.callbacks.onTreasurePopup('Waterfall slide!', 2, '🌊');
-      } else {
-        this.callbacks.onTreasurePopup('Waterfall slide!', 0, '🌊');
-      }
-    }
+  updateFallsRide(dt: number) {
+    return lakeMode.updateFallsRide(this, dt);
   }
 
   /** Lake things animate every frame; games only run while free swimming. */
-  private updateLakeWorld(dt: number) {
-    const p = this.player.group.position;
-    if (!this.inCave) this.cave.update(dt, p, false);
-    if (this.inCave) return;
-    const playing = this.gameState === 'playing' && this.isFreeSwim && !this.houseView;
-    if (playing && !this.caveTipShown && p.distanceToSquared(this.cave.entrancePos) < 40 * 40) {
-      this.caveTipShown = true;
-      this.callbacks.onTipMessage('A glowing light! Dive down into the cave! ⬇️');
-      narrator.say('Look, a glowing light! Dive down to find the cave!', true);
-    }
-    const canPlay = playing && !this.falls.isRiding;
-
-    if (this.geysers.update(dt, p, canPlay && !this.isJumping) >= 0) this.startJump();
-
-    this.falls.update(dt, p);
-    if (canPlay && !this.isJumping && this.falls.tryStart(p)) {
-      this.riverWorld.setFamilyFollow(this.falls.entry); // the family waits at the bottom
-      this.callbacks.onTipMessage('Whoosh! Up the bubble lift!');
-      sound.playMilestone();
-    }
-
-    this.diveHintCooldown = Math.max(0, this.diveHintCooldown - dt);
-    const gotPearl = canPlay && this.dive.update(dt, p);
-    if (canPlay && !gotPearl && this.dive.aboveButHigh && this.diveHintCooldown <= 0) {
-      this.diveHintCooldown = 10;
-      this.callbacks.onTipMessage('A pearl is down there! Dive down to get it! ⬇️');
-      narrator.say('Dive down to get the pearl!', true);
-    }
-    if (gotPearl) {
-      const n = this.dive.foundCount;
-      const all = n >= this.dive.total;
-      this.rewardStars(all ? 8 : 3, 15);
-      sound.playCollectTreasure('pearl');
-      this.sparkles.burst(p, ['#ffe8f6', '#ffffff', '#c58ae0'], 30, 3, 1.4);
-      if (all) {
-        this.callbacks.onTreasurePopup('All the pearls! Come back tomorrow for more!', 8, '🦪');
-        narrator.say(cheer('You found all the pearls today'), true);
-      } else {
-        this.callbacks.onTreasurePopup(`Pearl ${n} of ${this.dive.total}!`, 3, '🦪');
-      }
-    }
-
-    const speedCfg = this.currentSpeeds();
-    const fleeSpeed = (speedCfg.base * 0.85 + speedCfg.boost) / 2;
-    const ev = this.otter.update(dt, p, fleeSpeed, canPlay && !this.hideSeek.active);
-    if (ev === 'invite') {
-      if (!this.metFriends.has('otter')) this.meetFriend('otter', true);
-      this.callbacks.onTipMessage('The otter wants to play tag! Catch it! Zoom!');
-      narrator.say('Tag! Catch the otter!', true);
-    } else if (ev === 'tag') {
-      sound.playGiggle();
-      this.sparkles.burst(p, ['#ffd23f', '#ffffff', '#ffb36b'], 22, 3, 1.4);
-      if (dailyAllowance('tag', 30)) {
-        this.rewardStars(1, 5);
-        this.callbacks.onTreasurePopup('Tag! Again!', 1, '🦦');
-      } else {
-        this.callbacks.onTreasurePopup('Tag! Again!', 0, '🦦');
-      }
-    } else if (ev === 'win') {
-      sound.playMissionComplete();
-      this.sparkles.burst(p, CONFETTI, 40, 4, 1.5);
-      const stars = dailyAllowance('tagwin', 3) ? 5 : 0;
-      if (stars) this.rewardStars(stars, 25);
-      this.callbacks.onTreasurePopup('You won tag!', stars, '🏆');
-      narrator.say(cheer('You won tag'), true);
-    } else if (ev === 'bye') {
-      this.callbacks.onTipMessage('The otter is tired. Play again later!');
-    }
+  updateLakeWorld(dt: number) {
+    return lakeMode.updateLakeWorld(this, dt);
   }
 
   /**
@@ -1956,11 +1003,11 @@ export class GameEngine {
   }
 
   // ------------------------------------------------------------ Troubleshooting readout (?debug)
-  private frameTimes: number[] = [];
-  private lastPixelRatio = 0;
-  private pixelRatioChanges = 0;
+  frameTimes: number[] = [];
+  lastPixelRatio = 0;
+  pixelRatioChanges = 0;
 
-  private makeBlobShadow() {
+  makeBlobShadow() {
     const c = document.createElement('canvas');
     c.width = c.height = 64;
     const ctx = c.getContext('2d')!;
@@ -1990,7 +1037,7 @@ export class GameEngine {
     return mesh;
   }
 
-  private updateBlobShadow() {
+  updateBlobShadow() {
     const blob = this.blobShadow;
     const show =
       !this.dirLight.castShadow && this.gameState === 'playing' && !this.houseView && !this.inCave && this.player.group.visible;
@@ -2006,7 +1053,7 @@ export class GameEngine {
   }
 
   /** Shadows are the costliest effect on some laptops; this device turned them off before. */
-  private shadowsWanted() {
+  shadowsWanted() {
     const force = debugFlag('shadows');
     try {
       if (force) localStorage.removeItem(SHADOWS_OFF_KEY);
@@ -2017,14 +1064,14 @@ export class GameEngine {
     }
   }
 
-  private shadowWatch = { warmup: 4, total: 0, samples: 0, slowWindows: 0 };
+  shadowWatch = { warmup: 4, total: 0, samples: 0, slowWindows: 0 };
 
   /**
    * If frames stay slow (under about 45 a second) with shadows on, turn them off: on some
    * laptops they halve the frame rate, and uneven frames make the river look bumpy. The choice is
    * remembered on this device. Add ?shadows to the address to bring them back.
    */
-  private watchShadowCost(rawDt: number) {
+  watchShadowCost(rawDt: number) {
     if (!this.dirLight.castShadow || debugFlag('shadows')) return;
     if (rawDt <= 0 || rawDt > 0.25) return; // ignore tab switches and loading hitches
     const w = this.shadowWatch;
@@ -2053,7 +1100,7 @@ export class GameEngine {
     }
   }
 
-  private recordFrame(rawDt: number) {
+  recordFrame(rawDt: number) {
     this.frameTimes.push(rawDt * 1000);
     if (this.frameTimes.length > 120) this.frameTimes.shift();
     const pr = this.renderer.getPixelRatio();
@@ -2099,26 +1146,8 @@ export class GameEngine {
     if (ev) this.handleLearning(ev);
   }
 
-  private handleLearning(ev: LearningEvent) {
-    if (ev.type === 'prompt') {
-      this.callbacks.onLearningPrompt(ev.prompt);
-      sound.playBarbelSense();
-      narrator.say(ev.say, true);
-    } else if (ev.type === 'result') {
-      if (ev.correct) {
-        this.addMoment('learn');
-        this.rewardStars(2, 10);
-        sound.playMissionComplete();
-        this.sparkles.burst(ev.at, CONFETTI, 30, 3.5, 1.4);
-        this.callbacks.onTreasurePopup(ev.text, 2, '🎉');
-      } else {
-        this.callbacks.onTreasurePopup(ev.text, 0, '💛');
-      }
-      narrator.say(ev.say, true);
-      this.callbacks.onLearningPrompt(null);
-    } else {
-      this.callbacks.onLearningPrompt(null);
-    }
+  handleLearning(ev: LearningEvent) {
+    return riverEvents.handleLearning(this, ev);
   }
 
   /** Grown-ups season choice ('auto' follows the calendar). */
@@ -2139,12 +1168,12 @@ export class GameEngine {
     if (look) this.buddy.setColor(look.color);
   }
 
-  private addMoment(kind: MomentKind) {
+  addMoment(kind: MomentKind) {
     this.trip.moments[kind] = (this.trip.moments[kind] || 0) + 1;
     this.saveTripNow();
   }
 
-  private saveTripNow() {
+  saveTripNow() {
     this.tripSaveTimer = 0;
     this.trip.stars = this.counts.stars;
     this.trip.treasures = this.counts.treasuresTotal;
@@ -2157,378 +1186,48 @@ export class GameEngine {
     return JSON.parse(JSON.stringify(this.trip));
   }
 
-  private rewardStars(stars: number, points: number) {
-    if (stars > 0) this.buddy.celebrate();
-    this.counts.stars += stars;
-    this.counts.totalPoints += points;
-    this.saveLocalProgress();
-    this.callbacks.onCountsChange({ ...this.counts });
+  rewardStars(stars: number, points: number) {
+    return riverEvents.rewardStars(this, stars, points);
   }
 
-  private updateMiniGames(dt: number, prevDistance: number, dolphinSpeed: number) {
-    const r = this.race.update(dt, prevDistance, this.playerDistance, this.playerLateral, dolphinSpeed);
-    if (r.event === 'start') {
-      this.callbacks.onTipMessage('Race the dolphin to the checkered flags! Zoom!');
-      sound.playMilestone();
-      narrator.say('Ready, set, go! Race the dolphin!', true);
-    } else if (r.event === 'win') {
-      this.addMoment('dolphinWin');
-      this.rewardStars(10, 50);
-      sound.playMissionComplete();
-      this.callbacks.onTreasurePopup('You won the race!', 10, '🏆');
-      narrator.say(cheer('You won the race'), true);
-      this.sparkles.burst(this.player.group.position, RAINBOW_COLORS, 50, 4.5, 1.5);
-    } else if (r.event === 'lose') {
-      this.addMoment('dolphinRace');
-      this.rewardStars(2, 10);
-      this.callbacks.onTreasurePopup('The dolphin won! Great try!', 2, '🐬');
-      narrator.say('The dolphin won! Great try!', true);
-    }
-
-    if (this.isFreeSwim) {
-      const ev = this.hideSeek.update(dt, this.riverWorld, this.player.group.position, this.sparkles);
-      if (ev === 'near') {
-        this.callbacks.onTipMessage("You're getting close!");
-      } else if (ev === 'found') {
-        this.addMoment('pip');
-        this.rewardStars(5, 25);
-        sound.playMissionComplete();
-        this.callbacks.onTreasurePopup('You found Pip!', 5, '🙈');
-        narrator.say(cheer('You found Pip'), true);
-        this.sparkles.burst(this.player.group.position, CONFETTI, 40, 4, 1.5);
-      }
-      if (!this.hideSeek.active && this.hideSeekInviteTimer > 0) {
-        this.hideSeekInviteTimer -= dt;
-        if (this.hideSeekInviteTimer <= 0) {
-          this.callbacks.onTipMessage('Pip wants to play hide-and-seek! Tap 🙈');
-        }
-      }
-    }
-    // Ghost race near the start of the river (never at the same time as the dolphin race).
-    const g = this.isFreeSwim
-      ? { event: null, progress: null }
-      : this.ghostRace.update(
-          dt,
-          prevDistance,
-          this.playerDistance,
-          this.playerLateral,
-          this.playerDepth,
-          this.player.group,
-          this.currentSpeeds().boost
-        );
-    if (g.event?.type === 'start') {
-      sound.playMilestone();
-      const msg = g.event.rival
-        ? g.event.own
-          ? 'Race your best time to the checkered flags! Zoom!'
-          : `Race ${g.event.rival}'s ghost to the checkered flags! Zoom!`
-        : 'Race to the checkered flags! Set a time to beat!';
-      this.callbacks.onTipMessage(msg);
-      narrator.say(g.event.rival && !g.event.own ? `Ready, set, go! Race ${g.event.rival}!` : 'Ready, set, go!', true);
-    } else if (g.event?.type === 'finish') {
-      if (g.event.rival && !g.event.own) this.trip.ghostRival = g.event.rival;
-      this.addMoment(g.event.won ? 'ghostWin' : 'ghostRace');
-      const secs = Math.round(g.event.time);
-      if (!g.event.rival) {
-        this.rewardStars(5, 25);
-        sound.playMissionComplete();
-        this.callbacks.onTreasurePopup(`Your time: ${secs} seconds!`, 5, '⏱️');
-        narrator.say(`${secs} seconds! Great swimming!`, true);
-      } else if (g.event.won) {
-        this.rewardStars(10, 50);
-        sound.playMissionComplete();
-        const title = g.event.own ? `New best time: ${secs} seconds!` : `You beat ${g.event.rival}'s ghost!`;
-        this.callbacks.onTreasurePopup(title, 10, '🏆');
-        narrator.say(cheer(g.event.own ? 'New best time' : `You beat ${g.event.rival}`), true);
-        this.sparkles.burst(this.player.group.position, RAINBOW_COLORS, 50, 4.5, 1.5);
-      } else {
-        this.rewardStars(2, 10);
-        const title = g.event.own ? `${secs} seconds! So close!` : `${g.event.rival}'s ghost won! Great try!`;
-        this.callbacks.onTreasurePopup(title, 2, '👻');
-        narrator.say(g.event.own ? 'So close! Try again next time!' : `${g.event.rival} won this time! Great try!`, true);
-      }
-    }
-    this.emitMiniGame(r.progress || g.progress);
+  updateMiniGames(dt: number, prevDistance: number, dolphinSpeed: number) {
+    return riverEvents.updateMiniGames(this, dt, prevDistance, dolphinSpeed);
   }
 
   /** Caimans and piranhas: a warning first, and getting caught only costs one snack. */
-  private updateBadGuys(dt: number, isBoosting: boolean, chaseSpeed: number) {
-    const events = this.badGuys.update(dt, this.player.group.position, isBoosting, chaseSpeed);
-    for (const ev of events) {
-      if (ev.type === 'warn') {
-        if (this.elapsedSeconds - this.lastBadGuyTip > 12) {
-          this.lastBadGuyTip = this.elapsedSeconds;
-          this.callbacks.onTipMessage(
-            ev.by === 'caiman' ? 'Shh! A croc is sleeping. Swim around it!' : 'Grumpy piranhas! Zoom away!'
-          );
-        }
-      } else if (ev.type === 'stalk') {
-        this.lastBadGuyTip = this.elapsedSeconds;
-        this.callbacks.onTipMessage('Uh oh! The croc is following you! Zoom!');
-        narrator.say('The croc is following you! Zoom!', true);
-      } else if (ev.type === 'bump') {
-        this.bump(ev.at);
-      } else if (ev.type === 'caught') {
-        if (ev.at) {
-          this.bumpCooldown = 0;
-          this.bump(ev.at);
-        }
-        this.loseSnack(ev.by);
-      } else {
-        this.addMoment(ev.by === 'caiman' ? 'croc' : 'piranhas');
-        this.lastBadGuyTip = this.elapsedSeconds;
-        this.callbacks.onTipMessage(ev.by === 'caiman' ? 'Phew! Too slow, croc!' : 'You got away!');
-        this.sparkles.burst(this.player.group.position, ['#ffffff', '#bff6ff'], 12, 2);
-      }
-    }
-
-    for (const ev of this.cats.update(dt, this.player.group.position)) {
-      if (ev.type === 'warn') {
-        if (this.elapsedSeconds - this.lastBadGuyTip > 12) {
-          this.lastBadGuyTip = this.elapsedSeconds;
-          this.callbacks.onTipMessage('Rustle rustle... something is hiding in the bushes!');
-        }
-      } else if (ev.type === 'pounce') {
-        sound.playMeow();
-        this.lastBadGuyTip = this.elapsedSeconds;
-        this.callbacks.onTipMessage('A cat! Swim away from the bank!');
-        narrator.say('A cat! Swim away!', true);
-      } else if (ev.type === 'caught') {
-        this.bumpCooldown = 0;
-        this.bump(ev.at);
-        this.loseSnack('cat');
-      } else if (ev.type === 'splash') {
-        this.addMoment('cat');
-        sound.playSplash();
-        window.setTimeout(() => sound.playMeow(true), 450);
-        this.sparkles.burst(ev.at, ['#ffffff', '#bff6ff', '#7fd8ff'], 26, 4.5, 2.2);
-        this.lastBadGuyTip = this.elapsedSeconds;
-        this.callbacks.onTreasurePopup('SPLASH! The cat fell in!', 0, '💦');
-        narrator.say(`${cheer('You got away')} The cat fell in the water!`, true);
-      } else {
-        this.sparkles.burst(ev.at, ['#bff6ff', '#7fd8ff', '#ffffff'], 18, 2.5, 1.2);
-      }
-    }
+  updateBadGuys(dt: number, isBoosting: boolean, chaseSpeed: number) {
+    return riverEvents.updateBadGuys(this, dt, isBoosting, chaseSpeed);
   }
 
-  private loseSnack(by: 'caiman' | 'piranhas' | 'cat') {
-    this.lastBadGuyTip = this.elapsedSeconds;
-    const loss = DIFFICULTY[this.difficulty].snack;
-    if (loss === 0) {
-      // Gentle: just a bump and a friendly reminder.
-      this.callbacks.onTipMessage(
-        by === 'caiman'
-          ? 'Boing! Swim around the croc!'
-          : by === 'cat'
-            ? 'Boing! Stay away from the bushes!'
-            : 'Boing! Zoom away from the piranhas!'
-      );
-      return;
-    }
-    this.tummy = Math.max(0, this.tummy - loss);
-    this.callbacks.onTummyChange(Math.round(this.tummy));
-    sound.playChomp();
-    if (by === 'caiman') {
-      this.callbacks.onTreasurePopup('Snap! It took a snack!', 0, '🐊');
-      narrator.say('Oh no! The croc took a snack!', true);
-    } else if (by === 'cat') {
-      this.callbacks.onTreasurePopup('Swipe! The cat took a snack!', 0, '🐈‍⬛');
-      narrator.say('Oh no! The cat took a snack!', true);
-    } else {
-      this.callbacks.onTreasurePopup('Nibble! They took a snack!', 0, '🐟');
-      narrator.say('Oh no! The piranhas took a snack!', true);
-    }
+  loseSnack(by: 'caiman' | 'piranhas' | 'cat') {
+    return riverEvents.loseSnack(this, by);
   }
 
   /** Rainbow Whiskers, a sparkle-firework party with music, a family dance and the pearl. */
-  private celebrateRainbow() {
-    this.player.setRainbow(true);
-    this.riverWorld.startFamilyParty(7);
-    this.rainbowPartyTimer = 7;
-    this.fireworkTimer = 0;
-    sound.playRainbowParty();
-    this.meetFriend('rainbow', false);
-    this.counts.totalPoints += 100;
-    this.saveLocalProgress();
-    this.callbacks.onCountsChange({ ...this.counts });
-    this.callbacks.onTreasurePopup('Rainbow Pearl!', 100, '🌈');
-    narrator.say(`${cheer('You found the Rainbow Pearl')} Whiskers is rainbow colored!`, true);
-    this.sparkles.burst(this.player.group.position, RAINBOW_COLORS, 60, 5, 2);
+  celebrateRainbow() {
+    return riverEvents.celebrateRainbow(this);
   }
 
-  private updateRainbowParty(dt: number) {
-    if (this.rainbowPartyTimer <= 0) return;
-    this.rainbowPartyTimer -= dt;
-    this.fireworkTimer -= dt;
-    if (this.fireworkTimer <= 0) {
-      this.fireworkTimer = 0.3;
-      const p = this.player.group.position;
-      _vec3B.set(p.x + (Math.random() - 0.5) * 16, 3 + Math.random() * 6, p.z + (Math.random() - 0.5) * 16);
-      this.sparkles.burst(_vec3B, RAINBOW_COLORS, 30, 5, 0.5);
-    }
+  updateRainbowParty(dt: number) {
+    return riverEvents.updateRainbowParty(this, dt);
   }
 
-  private updateRingsChestsAndFriends(dt: number, prevDistance: number) {
-    if (this.rainbow.checkReached(prevDistance, this.playerDistance, this.playerLateral)) {
-      this.celebrateRainbow();
-    }
-
-    // Bubble rings: each one is a star; a whole trail is a "Perfect!" bonus.
-    const ringEvents = this.ringManager.update(
-      dt,
-      prevDistance,
-      this.playerDistance,
-      this.playerLateral,
-      this.playerDepth
-    );
-    for (const ev of ringEvents) {
-      this.counts.stars += 1;
-      this.counts.totalPoints += ev.trailComplete ? 30 : 5;
-      sound.playCollectTreasure(ev.trailComplete ? 'shimmering_scale' : 'star');
-      this.sparkles.burst(
-        this.player.group.position,
-        ['#ffd23f', '#fff3b0', '#ffb000'],
-        ev.trailComplete ? 40 : 16,
-        ev.trailComplete ? 4 : 2.6
-      );
-      if (ev.trailComplete) {
-        this.callbacks.onTreasurePopup('Perfect!', 30, '🌈');
-        narrator.say(cheer('Perfect! All the rings'), true);
-      } else {
-        this.callbacks.onTreasurePopup('Star!', 5, '⭐');
-      }
-      this.handleDailyMissionResult(this.dailyMissionsManager.recordEvent(['collect_star'], 1));
-    }
-
-    // Treasure chests.
-    const opened = this.chestManager.update(dt, this.playerDistance, this.playerLateral);
-    for (let i = 0; i < opened; i++) {
-      this.counts.treasuresTotal += 3;
-      this.counts.riverPearls += 1;
-      this.counts.shimmeringScales += 1;
-      this.counts.lostTrinkets += 1;
-      this.counts.totalPoints += 60;
-      sound.playCollectTreasure('lost_trinket');
-      sound.playMilestone();
-      this.addMoment('chest');
-      this.callbacks.onTreasurePopup('Treasure chest!', 60, '🎁');
-      this.sparkles.burst(this.player.group.position, ['#ff4d8d', '#4de3ff', '#7dff6b', '#c58bff', '#ffd84d'], 50, 4.2, 1.5);
-      narrator.say(cheer('You found a treasure chest'), true);
-      this.handleDailyMissionResult(
-        this.dailyMissionsManager.recordEvent(['collect_any_treasure'], 3)
-      );
-      this.handleDailyMissionResult(
-        this.dailyMissionsManager.recordEvent(['collect_scale_or_pearl'], 2)
-      );
-    }
-    const presents = this.updateHoliday(dt);
-    if (ringEvents.length > 0 || opened > 0 || presents > 0) {
-      this.saveLocalProgress();
-      this.callbacks.onCountsChange({ ...this.counts });
-    }
-
-    // Friends: a few times a second, look for an animal not met yet within sniff range.
-    this.friendScanTimer -= dt;
-    if (this.friendScanTimer <= 0) {
-      this.friendScanTimer = 0.25;
-      const kind = findNearbyNewFriend(
-        this.riverWorld.friendSpots,
-        this.metFriends,
-        this.player.group.position
-      );
-      if (kind && kind !== this.nearbyFriend && this.elapsedSeconds - this.lastFriendHintTime > 25) {
-        this.lastFriendHintTime = this.elapsedSeconds;
-        this.callbacks.onTipMessage(`A ${friendName(kind)} is nearby! Sniff to say hi!`);
-      }
-      this.setNearbyFriend(kind);
-    }
-
-    if (!this.friendIntroShown && this.swimSeconds > 9 && this.metFriends.size < 2) {
-      this.friendIntroShown = true;
-      this.callbacks.onTipMessage('Sniff near animals to make friends!');
-    }
+  updateRingsChestsAndFriends(dt: number, prevDistance: number) {
+    return riverEvents.updateRingsChestsAndFriends(this, dt, prevDistance);
   }
 
   /** December's presents and snowmen. Returns how many presents opened this frame. */
-  private updateHoliday(dt: number): number {
-    let opened = 0;
-    for (const ev of this.holiday.update(dt, this.playerDistance, this.playerLateral)) {
-      if (ev.type === 'presentAhead') {
-        this.callbacks.onTipMessage('A present! Swim to it to open it!');
-      } else if (ev.type === 'snowmanHello') {
-        this.callbacks.onTipMessage('A snowman is waving hello! ☃️');
-        narrator.say('Look, a snowman is waving at you!', false);
-      } else {
-        opened += 1;
-        this.counts.stars += 2;
-        this.counts.treasuresTotal += 1;
-        this.counts.totalPoints += ev.all ? 60 : 20;
-        this.addMoment('present');
-        sound.playCollectTreasure('shimmering_scale');
-        this.sparkles.burst(this.player.group.position, ['#e63946', '#2a9d8f', '#ffd23f', '#ffffff'], ev.all ? 60 : 30, ev.all ? 4.5 : 3, 1.2);
-        if (ev.all) {
-          sound.playMilestone();
-          this.addMoment('presentsAll');
-          this.callbacks.onTreasurePopup('All the presents!', 60, '🎄');
-          narrator.say(cheer('You found all the presents'), true);
-        } else {
-          this.callbacks.onTreasurePopup(`Present ${ev.found} of ${PRESENT_COUNT}!`, 20, '🎁');
-          narrator.say(ev.found === 1 ? 'A present! A shiny star!' : 'Another present!', true);
-        }
-        this.handleDailyMissionResult(this.dailyMissionsManager.recordEvent(['collect_star'], 2));
-      }
-    }
-    return opened;
+  updateHoliday(dt: number): number {
+    return riverEvents.updateHoliday(this, dt);
   }
 
-  private updateChapter(forceUpdate: boolean) {
-    let activeIdx = 0;
-    for (let i = CHAPTERS.length - 1; i >= 0; i--) {
-      if (this.playerDistance >= CHAPTERS[i].startDist) {
-        activeIdx = i;
-        break;
-      }
-    }
-
-    if (activeIdx !== this.currentChapterIndex || forceUpdate) {
-      const prev = this.currentChapterIndex;
-      this.currentChapterIndex = activeIdx;
-      const chapter = CHAPTERS[activeIdx];
-      this.highestChapterReached = Math.max(this.highestChapterReached, chapter.id);
-      this.callbacks.onChapterChange(chapter);
-
-      this.applyChapterLook(chapter, activeIdx);
-      if (this.gameState !== 'title') music.start(activeIdx, this.night);
-      this.rainbow.setVisible(activeIdx === CHAPTERS.length - 1, forceUpdate);
-
-      if (!forceUpdate && activeIdx > prev) {
-        sound.playMilestone();
-        this.callbacks.onTipMessage(`${chapter.name}!`);
-      }
-    }
+  updateChapter(forceUpdate: boolean) {
+    return riverMode.updateChapter(this, forceUpdate);
   }
 
   /** Fog, sky, water and light colors for a chapter, by day or by night. */
-  private applyChapterLook(chapter: RiverChapterInfo, idx: number) {
-    const night = this.night;
-    const fog = new THREE.Color(chapter.fogColor);
-    if (night) fog.lerp(NIGHT_FOG, 0.82);
-    this.scene.fog = new THREE.FogExp2(fog, idx === 4 ? 0.006 : 0.008);
-    this.scene.background = fog.clone();
-    this.sky.setColors(fog, night);
-    const water = new THREE.Color(chapter.waterColor);
-    if (night) water.lerp(NIGHT_WATER, 0.5);
-    this.waterLook.uniforms.uWaterColor.value.copy(water);
-    this.waterLook.uniforms.uDeepColor.value.copy(water).multiplyScalar(0.45);
-    this.waterLook.uniforms.uSkyHorizon.value.copy(fog);
-    this.waterLook.uniforms.uSkyZenith.value.copy(this.sky.zenithColor);
-    this.hemiLight.color.set(night ? '#b3a8ff' : chapter.ambientLightColor);
-    this.hemiLight.groundColor.set(night ? '#3d3466' : '#5c8065');
-    this.hemiLight.intensity = night ? 1.15 : 1.7;
-    this.dirLight.color.set(night ? '#ffb08a' : '#fff9e6');
-    this.dirLight.intensity = night ? 1.3 : 2.2;
-    this.scene.environmentIntensity = night ? 0.18 : 0.3;
-    this.fireflies.setVisible(night);
+  applyChapterLook(chapter: RiverChapterInfo, idx: number) {
+    return riverMode.applyChapterLook(this, chapter, idx);
   }
 
   /** Switch between day and the sunset/firefly night. */
@@ -2543,7 +1242,7 @@ export class GameEngine {
     music.start(this.currentChapterIndex, on);
   }
 
-  private triggerGrandLakeCelebration() {
+  triggerGrandLakeCelebration() {
     this.trip.reachedLake = true;
     this.saveTripNow();
     this.savePlace(null); // journey finished: next time starts fresh
