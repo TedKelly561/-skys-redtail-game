@@ -57,7 +57,9 @@ Changes go through a pull request first.
 
 | Path | What |
 | --- | --- |
-| `src/game/engine.ts` | The game loop: swimming, camera, modes (river, lake, house, cave), events |
+| `src/game/engine.ts` | The game: scene setup, the frame loop, starting and saving, settings |
+| `src/game/engineRiver.ts`, `engineRiverEvents.ts`, `engineLake.ts`, `engineCave.ts`, `engineFriends.ts` | The engine's work per mode: the river swim, what happens along it, the Grand Lake and fish house, the cave, friends and missions |
+| `src/game/engineShared.ts`, `engineTypes.ts` | The engine's shared settings (difficulty, colors) and the types the screens use |
 | `src/game/worldGen.ts`, `forest.ts`, `water.ts`, `sky.ts` | The river, banks, trees, water and sky |
 | `src/game/*.ts` (others) | One file per system, for example `badGuys.ts`, `cats.ts`, `cave.ts`, `ghostRace.ts`, `storybook.ts`, `profiles.ts` |
 | `src/components/*.tsx` | Screens and panels (React + Tailwind) |
